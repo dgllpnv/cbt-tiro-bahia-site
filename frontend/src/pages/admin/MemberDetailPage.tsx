@@ -173,7 +173,10 @@ const MemberDetailPage = () => {
   const [attachments, setAttachments] = useState<UserAttachment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState('perfil');
+  // ?tab=armas abre direto numa aba (link das pendencias do Envio PF).
+  const [activeTab, setActiveTab] = useState(
+    () => new URLSearchParams(window.location.search).get('tab') || 'perfil',
+  );
 
   // ── Form State ───────────────────────────────────────────────────────────
   // cpfError: validacao client-side do CPF (DV + 11 digitos). Bloqueia

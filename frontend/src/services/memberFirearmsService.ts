@@ -1,4 +1,5 @@
 import api from './api';
+import type { PfLegalGroup } from '@/lib/pfLegalGroups';
 
 // ── Tipos ───────────────────────────────────────────────────────────────────
 
@@ -15,6 +16,8 @@ export interface MemberFirearm {
   serialNumber: string | null;
   registrationId: string | null;
   registrationBody: RegistrationBody | null;
+  crafNumber: string | null;
+  legalGroup: PfLegalGroup | null;
   acquisitionDate: string | null;
   notes: string | null;
   isActive: boolean;
@@ -31,6 +34,8 @@ export interface CreateMemberFirearmData {
   serialNumber?: string | null;
   registrationId?: string | null;
   registrationBody?: RegistrationBody | null;
+  crafNumber?: string | null;
+  legalGroup?: PfLegalGroup | null;
   acquisitionDate?: string | null;
   notes?: string | null;
 }
@@ -96,5 +101,36 @@ export async function deleteMemberFirearm(id: string) {
       success: false as const,
       error: error.response?.data?.error || 'Erro ao remover arma',
     };
+  }
+}
+
+// ── Grupo legal (PF) em lote — tela Envio PF ────────────────────────────────
+
+export interface FirearmMissingLegalGroup {
+  id: string;
+  category: FirearmCategory;
+  brand: string | null;
+  model: string | null;
+  caliber: string | null;
+  crafNumber: string | null;
+  member: { id: string; fullName: string; memberNumber: string | null };
+  suggestedLegalGroup: PfLegalGroup | null;
+}
+
+export async function listFirearmsMissingLegalGroup() {
+  try {
+    const response = await api.get('/api/member-firearms/missing-legal-group');
+    return { success: true as const, data: response.data.data as FirearmMissingLegalGroup[] };
+  } catch (error: any) {
+    return { success: false as const, error: error.response?.data?.error || 'Erro ao listar armas sem grupo legal' };
+  }
+}
+
+export async function saveLegalGroupsBulk(items: Array<{ id: string; legalGroup: PfLegalGroup }>) {
+  try {
+    const response = await api.post('/api/member-firearms/legal-group/bulk', { items });
+    return { success: true as const, updated: response.data.data.updated as number };
+  } catch (error: any) {
+    return { success: false as const, error: error.response?.data?.error || 'Erro ao gravar grupo legal' };
   }
 }

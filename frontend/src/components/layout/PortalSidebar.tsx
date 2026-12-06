@@ -18,6 +18,7 @@ import {
   CreditCard,
   IdCard,
   Target,
+  FileSpreadsheet,
   FileCheck,
   FileBarChart,
   Wallet,
@@ -79,6 +80,7 @@ const navItems: NavItem[] = [
   // Lancamento retroativo de habitualidade — entre Relatorios e Associados
   // por pedido explicito (backlog). ADMIN e CASHIER (operacao de balcao).
   { name: 'Habitualidade Manual', href: '/admin/habitualidade-manual', icon: <Target size={20} />, roles: ['admin', 'cashier'] },
+  { name: 'Envio PF (DPA Base)', href: '/admin/envio-pf', icon: <FileSpreadsheet size={20} />, roles: ['admin', 'cashier'] },
 
   // Pessoas
   { name: 'Associados', href: '/admin/associados', icon: <Users size={20} />, roles: ['admin', 'cashier'] },

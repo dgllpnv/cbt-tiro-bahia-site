@@ -222,6 +222,34 @@ export interface DeclarationDataPacket {
   };
 }
 
+// Envio PF (DPA Base) — ver backend/src/lib/pfDpaBase.ts
+export interface PfPendingGroup {
+  member: { id: string; fullName: string; memberNumber: string | null };
+  firearm: string;
+  firearmId: string | null;
+  suggestedLegalGroup: string | null;
+  reasons: string[];
+  count: number;
+  firstDate: string;
+  lastDate: string;
+}
+
+export interface PfDpaBaseReport {
+  month: string;
+  header: string[];
+  rows: string[][];
+  clubErrors: string[];
+  pending: PfPendingGroup[];
+  warnings: PfPendingGroup[];
+  stats: {
+    totalPractices: number;
+    exported: number;
+    pending: number;
+    skippedVisitors: number;
+    skippedGuestVisits: number;
+  };
+}
+
 interface ApiOk<T> {
   success: true;
   data: T;
@@ -273,4 +301,6 @@ export const reportsService = {
 
   declarationData: (memberId: string) =>
     get<DeclarationDataPacket>(`/api/reports/declaration-data/${memberId}`),
+
+  pfDpaBase: (month: string) => get<PfDpaBaseReport>('/api/reports/pf-dpa-base', { month }),
 };

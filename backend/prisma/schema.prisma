@@ -269,6 +269,12 @@ model MemberFirearm {
   serialNumber     String?   // numero de serie
   registrationId   String?   // numero SIGMA / SINARM
   registrationBody String?   // 'EXERCITO' | 'PF'
+  // Exigidos no CSV de habitualidade do DPA Base (Policia Federal):
+  // numero do CRAF e grupo legal do Decreto 11.615/2023 (ACLP, ACRR, ALLP,
+  // ALLR, ALRP, ALRR, ALRSP — ver lib/pfDpaBase.ts). Classificacao legal:
+  // sempre informada/confirmada por pessoa, nunca deduzida em silencio.
+  crafNumber       String?
+  legalGroup       String?
   acquisitionDate  DateTime? @db.Date
 
   notes            String?   @db.Text

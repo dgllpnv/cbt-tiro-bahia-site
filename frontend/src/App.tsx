@@ -51,6 +51,7 @@ const ReportsPage = lazy(() => import("./pages/admin/ReportsPage"));
 const CashierDailyPage = lazy(() => import("./pages/admin/CashierDailyPage"));
 const GalleryManagementPage = lazy(() => import("./pages/admin/GalleryManagementPage"));
 const HabitualityManualPage = lazy(() => import("./pages/admin/HabitualityManualPage"));
+const PfDpaBasePage = lazy(() => import("./pages/admin/PfDpaBasePage"));
 const ExportPage = lazy(() => import("./pages/admin/ExportPage"));
 
 const queryClient = new QueryClient();
@@ -149,6 +150,8 @@ const App = () => (
                   </ProtectedRoute>
                 }
               />
+              {/* Envio PF (DPA Base) — CSV mensal de habitualidade */}
+              <Route path="envio-pf" element={<PfDpaBasePage />} />
               <Route path="produtos" element={<ProductsPage />} />
               {/* Compat: rotas antigas redirecionam */}
               <Route path="cadastros" element={<Navigate to="/admin/produtos" replace />} />

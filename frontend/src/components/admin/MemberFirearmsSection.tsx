@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Pencil, Trash2, Loader2, Crosshair } from 'lucide-react';
+import { Plus, Pencil, Trash2, Loader2, Crosshair, AlertTriangle } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,12 @@ import {
 import ConfirmDialog from '@/components/shared/ConfirmDialog';
 import { useToast } from '@/hooks/use-toast';
 import { FIREARM_CATEGORIES, POPULAR_FIREARMS, type FirearmCategory } from '@/lib/firearmsCatalog';
+import {
+  PF_LEGAL_GROUPS,
+  PF_LEGAL_GROUP_LABELS,
+  suggestLegalGroup,
+  type PfLegalGroup,
+} from '@/lib/pfLegalGroups';
 import {
   listMemberFirearms,
   createMemberFirearm,
@@ -42,6 +48,8 @@ interface FormState {
   serialNumber: string;
   registrationId: string;
   registrationBody: '' | RegistrationBody;
+  crafNumber: string;
+  legalGroup: '' | PfLegalGroup;
   acquisitionDate: string;
   notes: string;
 }
@@ -54,6 +62,8 @@ const emptyForm: FormState = {
   serialNumber: '',
   registrationId: '',
   registrationBody: '',
+  crafNumber: '',
+  legalGroup: '',
   acquisitionDate: '',
   notes: '',
 };
@@ -109,6 +119,8 @@ const MemberFirearmsSection = ({ memberId, readOnly = false }: MemberFirearmsSec
       serialNumber: f.serialNumber ?? '',
       registrationId: f.registrationId ?? '',
       registrationBody: f.registrationBody ?? '',
+      crafNumber: f.crafNumber ?? '',
+      legalGroup: f.legalGroup ?? '',
       acquisitionDate: f.acquisitionDate ? f.acquisitionDate.slice(0, 10) : '',
       notes: f.notes ?? '',
     });
@@ -126,6 +138,8 @@ const MemberFirearmsSection = ({ memberId, readOnly = false }: MemberFirearmsSec
     }));
   };
 
+  const suggestedGroup = suggestLegalGroup(form.category, form.caliber);
+
   const handleSave = async () => {
     if (!form.model.trim() && !form.brand.trim()) {
       toast({ variant: 'destructive', title: 'Informe ao menos marca ou modelo' });
@@ -140,6 +154,8 @@ const MemberFirearmsSection = ({ memberId, readOnly = false }: MemberFirearmsSec
       serialNumber: form.serialNumber.trim() || null,
       registrationId: form.registrationId.trim() || null,
       registrationBody: form.registrationBody || null,
+      crafNumber: form.crafNumber.trim() || null,
+      legalGroup: form.legalGroup || null,
       acquisitionDate: form.acquisitionDate || null,
       notes: form.notes.trim() || null,
     };
@@ -257,6 +273,14 @@ const MemberFirearmsSection = ({ memberId, readOnly = false }: MemberFirearmsSec
                       {f.registrationBody ? ` (${registrationBodyLabels[f.registrationBody]})` : ''}
                     </p>
                   )}
+                  {f.crafNumber && <p>CRAF: <span className="text-foreground/90 font-mono">{f.crafNumber}</span></p>}
+                  {f.legalGroup ? (
+                    <p>Grupo PF: <span className="text-foreground/90 font-mono">{f.legalGroup}</span></p>
+                  ) : !readOnly ? (
+                    <p className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                      <AlertTriangle className="h-3 w-3" /> Grupo legal (PF) não definido
+                    </p>
+                  ) : null}
                   {f.notes && <p className="text-muted-foreground/70 italic truncate" title={f.notes}>{f.notes}</p>}
                 </div>
               </div>
@@ -357,6 +381,44 @@ const MemberFirearmsSection = ({ memberId, readOnly = false }: MemberFirearmsSec
                 <option value="EXERCITO">Exército</option>
                 <option value="PF">Polícia Federal</option>
               </select>
+            </div>
+
+            <div>
+              <Label className={labelCls}>Nº do CRAF</Label>
+              <Input
+                value={form.crafNumber}
+                onChange={(e) => setForm({ ...form, crafNumber: e.target.value })}
+                className={inputCls}
+              />
+            </div>
+
+            <div className="col-span-2">
+              <Label className={labelCls}>Grupo legal (envio à PF)</Label>
+              <select
+                value={form.legalGroup}
+                onChange={(e) => setForm({ ...form, legalGroup: e.target.value as '' | PfLegalGroup })}
+                className="mt-1 w-full rounded-md bg-muted border border-border text-foreground px-3 py-2 text-sm font-tactical"
+              >
+                <option value="">— não definido —</option>
+                {PF_LEGAL_GROUPS.map((g) => (
+                  <option key={g} value={g}>
+                    {PF_LEGAL_GROUP_LABELS[g]}
+                  </option>
+                ))}
+              </select>
+              {!form.legalGroup && suggestedGroup && (
+                <p className="text-[11px] font-tactical text-muted-foreground mt-1">
+                  Sugestão pelo tipo e calibre: <strong>{suggestedGroup}</strong>{' '}
+                  <button
+                    type="button"
+                    className="underline text-cbt-orange"
+                    onClick={() => setForm({ ...form, legalGroup: suggestedGroup })}
+                  >
+                    usar
+                  </button>{' '}
+                  — confira no CRAF antes de salvar.
+                </p>
+              )}
             </div>
 
             <div className="col-span-2">

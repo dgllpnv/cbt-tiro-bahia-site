@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, requireRole } from '../middleware/authMiddleware.js';
 import { createAuditLog } from '../services/auditService.js';
+import { PF_LEGAL_GROUPS, suggestLegalGroup } from '../lib/pfDpaBase.js';
 
 // Acervo pessoal do associado (armas proprias). Admin/Caixa gerenciam;
 // o proprio associado le apenas as suas (read-only no portal).
@@ -25,6 +26,8 @@ const createSchema = z.object({
   serialNumber: z.string().max(60).optional().nullable(),
   registrationId: z.string().max(60).optional().nullable(),
   registrationBody: z.enum(REGISTRATION_BODIES).optional().nullable(),
+  crafNumber: z.string().max(60).optional().nullable(),
+  legalGroup: z.enum(PF_LEGAL_GROUPS, { errorMap: () => ({ message: 'Grupo legal invalido' }) }).optional().nullable(),
   acquisitionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),
 });
@@ -90,6 +93,8 @@ router.post('/', requireRole('ADMIN', 'CASHIER'), async (req: Request, res: Resp
         serialNumber: data.serialNumber ?? null,
         registrationId: data.registrationId ?? null,
         registrationBody: data.registrationBody ?? null,
+        crafNumber: data.crafNumber ?? null,
+        legalGroup: data.legalGroup ?? null,
         acquisitionDate: data.acquisitionDate ? new Date(data.acquisitionDate) : null,
         notes: data.notes ?? null,
       },
@@ -145,6 +150,8 @@ router.patch('/:id', requireRole('ADMIN', 'CASHIER'), async (req: Request, res: 
         serialNumber: data.serialNumber,
         registrationId: data.registrationId,
         registrationBody: data.registrationBody,
+        crafNumber: data.crafNumber,
+        legalGroup: data.legalGroup,
         acquisitionDate:
           data.acquisitionDate === undefined
             ? undefined
@@ -212,6 +219,74 @@ router.delete('/:id', requireRole('ADMIN', 'CASHIER'), async (req: Request, res:
   } catch (error) {
     console.error('[FIREARMS] Erro ao remover arma:', error);
     res.status(500).json({ success: false, error: 'Erro ao remover arma' });
+  }
+});
+
+// =====================================================
+// Grupo legal (PF) em lote — usado na tela Envio PF (DPA Base).
+// GET lista as armas ativas sem grupo com a sugestao por tipo+calibre;
+// POST grava os grupos que a pessoa conferiu e marcou. A sugestao nunca e
+// gravada sozinha: so o que vier explicitamente no POST.
+// =====================================================
+
+router.get('/missing-legal-group', requireRole('ADMIN', 'CASHIER'), async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const firearms = await prisma.memberFirearm.findMany({
+      where: { isActive: true, legalGroup: null, member: { role: { not: 'VISITOR' } } },
+      select: {
+        id: true, category: true, brand: true, model: true, caliber: true, crafNumber: true,
+        member: { select: { id: true, fullName: true, memberNumber: true } },
+      },
+    });
+    const data = firearms
+      .map((f) => ({ ...f, suggestedLegalGroup: suggestLegalGroup(f.category, f.caliber) }))
+      .sort((a, b) => a.member.fullName.localeCompare(b.member.fullName, 'pt-BR'));
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('[FIREARMS] Erro ao listar armas sem grupo legal:', error);
+    res.status(500).json({ success: false, error: 'Erro ao listar armas sem grupo legal' });
+  }
+});
+
+const bulkLegalGroupSchema = z.object({
+  items: z
+    .array(z.object({ id: z.string().uuid(), legalGroup: z.enum(PF_LEGAL_GROUPS) }))
+    .min(1, 'Nenhuma arma selecionada')
+    .max(1000),
+});
+
+router.post('/legal-group/bulk', requireRole('ADMIN', 'CASHIER'), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { items } = bulkLegalGroupSchema.parse(req.body);
+    const results = await prisma.$transaction(
+      items.map((it) =>
+        prisma.memberFirearm.updateMany({
+          where: { id: it.id, isActive: true },
+          data: { legalGroup: it.legalGroup },
+        }),
+      ),
+    );
+    const updated = results.reduce((s, r) => s + r.count, 0);
+
+    const byGroup: Record<string, number> = {};
+    for (const it of items) byGroup[it.legalGroup] = (byGroup[it.legalGroup] ?? 0) + 1;
+    await createAuditLog({
+      performedById: req.user!.id,
+      action: 'UPDATE',
+      entityType: 'MemberFirearm',
+      newData: { legalGroupBulk: byGroup, ids: items.map((i) => i.id) },
+      description: `Grupo legal (PF) confirmado em lote para ${updated} arma(s)`,
+      ipAddress: req.ip as string | undefined,
+    });
+
+    res.json({ success: true, data: { updated } });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ success: false, error: error.errors[0].message });
+      return;
+    }
+    console.error('[FIREARMS] Erro ao gravar grupo legal em lote:', error);
+    res.status(500).json({ success: false, error: 'Erro ao gravar grupo legal' });
   }
 });
 

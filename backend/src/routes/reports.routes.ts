@@ -4,7 +4,8 @@ import { startOfDay, endOfDay, startOfYear, addDays, subDays, startOfQuarter, en
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, requireRole } from '../middleware/authMiddleware.js';
 import { createAuditLog } from '../services/auditService.js';
-import { startOfYearUtc, endOfYearUtc } from '../lib/dateOnly.js';
+import { startOfYearUtc, endOfYearUtc, utcDate } from '../lib/dateOnly.js';
+import { PF_CSV_HEADER, buildPfRow, clubErrors, suggestLegalGroup } from '../lib/pfDpaBase.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -724,6 +725,157 @@ router.get('/compliance-checklist', async (req: Request, res: Response): Promise
 // 15. DECLARATION DATA — packet completo do associado + clube
 //     usado pelas 9 declaracoes oficiais (DGA, DSA, DIC, DC, etc.)
 // =====================================================
+// =====================================================
+// ENVIO PF — CSV de habitualidade do DPA Base (Policia Federal)
+// GET /api/reports/pf-dpa-base?month=YYYY-MM
+// Devolve as linhas ja formatadas (o navegador so serializa/baixa), as
+// pendencias agrupadas por socio+arma+motivo e os alertas. Regras do layout
+// e do que bloqueia uma linha: lib/pfDpaBase.ts.
+// =====================================================
+const pfSchema = z.object({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mes invalido (use AAAA-MM)'),
+});
+
+router.get('/pf-dpa-base', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { month } = pfSchema.parse(req.query);
+    const [y, m] = month.split('-').map(Number);
+    const from = utcDate(y, m, 1);
+    const to = m === 12 ? utcDate(y + 1, 1, 1) : utcDate(y, m + 1, 1);
+
+    const [settings, details] = await Promise.all([
+      prisma.clubSettings.findUnique({ where: { clubId: 'cbt-bahia' } }),
+      prisma.visitDetail.findMany({
+        where: { visit: { visitDate: { gte: from, lt: to } } },
+        orderBy: [{ visit: { visitDate: 'asc' } }, { createdAt: 'asc' }],
+        select: {
+          id: true, shotsFired: true, createdAt: true, caliber: true, firearmName: true,
+          firearmOwnership: true, firearmSerial: true, firearmRegistrationId: true,
+          member: { select: { id: true, fullName: true, memberNumber: true, cpf: true, cr: true, crExpiry: true, role: true } },
+          visit: { select: { visitDate: true, checkInTime: true, activityType: true, isGuestVisit: true } },
+          memberFirearm: {
+            select: {
+              id: true, category: true, brand: true, model: true, caliber: true, serialNumber: true,
+              registrationId: true, registrationBody: true, crafNumber: true, legalGroup: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const club = {
+      cnpj: settings?.cnpj ?? null,
+      crPj: settings?.crPj ?? null,
+      // Campo exibido na tela "Dados do Clube" como "Validade do CR PJ".
+      crPjValidUntil: settings?.crPjIssueDate ?? null,
+    };
+
+    const rows: string[][] = [];
+    const skipped = { visitors: 0, guestVisits: 0 };
+    type Group = {
+      member: { id: string; fullName: string; memberNumber: string | null };
+      firearm: string;
+      firearmId: string | null;
+      suggestedLegalGroup: string | null;
+      reasons: string[];
+      count: number;
+      firstDate: string;
+      lastDate: string;
+    };
+    const pending = new Map<string, Group>();
+    const warnings = new Map<string, Group>();
+
+    const addTo = (map: Map<string, Group>, d: typeof details[number], reasons: string[]) => {
+      const f = d.memberFirearm;
+      const firearm = f
+        ? [f.brand, f.model].filter(Boolean).join(' ') || f.category
+        : d.firearmName || `Arma não identificada (${d.caliber})`;
+      const key = `${d.member.id}|${f?.id ?? d.firearmName ?? d.caliber}|${reasons.join(';')}`;
+      const date = d.visit.visitDate.toISOString().slice(0, 10);
+      const g = map.get(key);
+      if (g) {
+        g.count++;
+        if (date < g.firstDate) g.firstDate = date;
+        if (date > g.lastDate) g.lastDate = date;
+        return;
+      }
+      map.set(key, {
+        member: { id: d.member.id, fullName: d.member.fullName, memberNumber: d.member.memberNumber },
+        firearm,
+        firearmId: f?.id ?? null,
+        suggestedLegalGroup: f && !f.legalGroup ? suggestLegalGroup(f.category, f.caliber) : null,
+        reasons,
+        count: 1,
+        firstDate: date,
+        lastDate: date,
+      });
+    };
+
+    for (const d of details) {
+      // Visitante nao e CAC (sem CR) e visita de convidado registra o tiro de
+      // outra pessoa no nome do socio — nenhum dos dois comprova habitualidade.
+      if (d.member.role === 'VISITOR') { skipped.visitors++; continue; }
+      if (d.visit.isGuestVisit) { skipped.guestVisits++; continue; }
+
+      const result = buildPfRow(
+        {
+          detailId: d.id,
+          shotsFired: d.shotsFired,
+          createdAt: d.createdAt,
+          firearmOwnership: d.firearmOwnership,
+          firearmSerial: d.firearmSerial,
+          firearmRegistrationId: d.firearmRegistrationId,
+          firearmName: d.firearmName,
+          caliber: d.caliber,
+          member: d.member,
+          visit: d.visit,
+          firearm: d.memberFirearm,
+        },
+        club,
+      );
+      if (result.row) {
+        rows.push(result.row);
+        if (result.warnings.length) addTo(warnings, d, result.warnings);
+      } else {
+        addTo(pending, d, result.errors);
+      }
+    }
+
+    const byName = (a: Group, b: Group) => a.member.fullName.localeCompare(b.member.fullName, 'pt-BR');
+    const pendingList = [...pending.values()].sort(byName);
+    const warningList = [...warnings.values()].sort(byName);
+    const pendingCount = pendingList.reduce((s, g) => s + g.count, 0);
+
+    await auditReport(req, 'pf-dpa-base', { month }, `Envio PF (DPA Base) ${month}: ${rows.length} praticas no arquivo, ${pendingCount} pendentes`);
+
+    res.json({
+      success: true,
+      data: {
+        month,
+        header: PF_CSV_HEADER,
+        rows,
+        clubErrors: clubErrors(club),
+        pending: pendingList,
+        warnings: warningList,
+        stats: {
+          totalPractices: details.length,
+          exported: rows.length,
+          pending: pendingCount,
+          skippedVisitors: skipped.visitors,
+          skippedGuestVisits: skipped.guestVisits,
+        },
+      },
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ success: false, error: error.errors[0].message });
+      return;
+    }
+    console.error('Erro ao gerar envio PF:', error);
+    res.status(500).json({ success: false, error: 'Erro ao gerar arquivo da PF' });
+  }
+});
+
 router.get('/declaration-data/:memberId', async (req: Request, res: Response): Promise<void> => {
   try {
     const { memberId } = req.params;
