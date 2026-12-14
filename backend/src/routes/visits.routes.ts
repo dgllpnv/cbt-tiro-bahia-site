@@ -55,8 +55,10 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 
     const where: any = {};
 
-    // ASSOCIATE can only see own visits
-    if (req.user!.role !== 'ADMIN') {
+    // Staff (ADMIN/CASHIER) ve qualquer associado; ASSOCIATE so as proprias.
+    // Antes so ADMIN: o caixa abria a aba Visitas do socio e via lista vazia.
+    const isStaff = req.user!.role === 'ADMIN' || req.user!.role === 'CASHIER';
+    if (!isStaff) {
       where.memberId = req.user!.id;
     } else if (memberId && typeof memberId === 'string') {
       where.memberId = memberId;
@@ -229,8 +231,9 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // ASSOCIATE can only see own visits
-    if (req.user!.role !== 'ADMIN' && visit.memberId !== req.user!.id) {
+    // Staff (ADMIN/CASHIER) ve qualquer visita; ASSOCIATE so as proprias.
+    const isStaff = req.user!.role === 'ADMIN' || req.user!.role === 'CASHIER';
+    if (!isStaff && visit.memberId !== req.user!.id) {
       res.status(403).json({ success: false, error: 'Acesso negado. Permissao insuficiente' });
       return;
     }
