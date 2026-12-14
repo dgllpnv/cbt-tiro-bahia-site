@@ -26,8 +26,16 @@ const ProductSearch = ({ value, onChange, placeholder = 'Buscar produto...', lab
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedName, setSelectedName] = useState('');
+  // Id do produto que o nome exibido representa. Mantem a barra em sincronia
+  // com `value`: quando o pai limpa o campo (ex.: comanda depois de
+  // "Adicionar item") ou troca o produto da linha, a barra acompanha.
+  const [selectedId, setSelectedId] = useState('');
   const wrapperRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<NodeJS.Timeout>();
+  // Sequencia das buscas: so a resposta da ultima busca pode abrir a lista.
+  // Sem isso, uma resposta atrasada chegava depois do clique no produto e
+  // reabria a lista por cima do item ja escolhido.
+  const searchSeqRef = useRef(0);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -38,34 +46,59 @@ const ProductSearch = ({ value, onChange, placeholder = 'Buscar produto...', lab
   }, []);
 
   useEffect(() => {
-    if (value && !selectedName) {
-      api.get(`/api/products/${value}`).then((res) => {
-        if (res.data?.success && res.data.data) {
-          const p = res.data.data;
-          setSelectedName(`${p.name} — ${formatCurrency(Number(p.unitPrice))}`);
-        }
-      }).catch(() => {});
+    if (!value) {
+      // Pai limpou o produto: a barra volta a ficar vazia para a proxima busca.
+      setSelectedName('');
+      setSelectedId('');
+      return;
     }
+    if (value === selectedId) return;
+    let cancelled = false;
+    api.get(`/api/products/${value}`).then((res) => {
+      if (!cancelled && res.data?.success && res.data.data) {
+        const p = res.data.data;
+        setSelectedName(`${p.name} — ${formatCurrency(Number(p.unitPrice))}`);
+        setSelectedId(p.id);
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
+
+  // Cancela busca pendente (debounce ou requisicao em voo).
+  const cancelPendingSearch = () => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    searchSeqRef.current += 1;
+    setIsLoading(false);
+  };
+
+  useEffect(() => () => { if (debounceRef.current) clearTimeout(debounceRef.current); }, []);
 
   const handleSearch = (text: string) => {
     setQuery(text);
     setSelectedName('');
+    setSelectedId('');
     onChange('');
-    if (debounceRef.current) clearTimeout(debounceRef.current);
+    cancelPendingSearch();
     if (text.length < 1) { setResults([]); setIsOpen(false); return; }
 
+    const seq = searchSeqRef.current;
     debounceRef.current = setTimeout(async () => {
       setIsLoading(true);
       try {
         const res = await api.get('/api/products', { params: { search: text, limit: 10, isActive: 'true' } });
+        if (seq !== searchSeqRef.current) return; // resposta velha: ignora
         if (res.data?.success) { setResults(res.data.data || []); setIsOpen(true); }
-      } catch { setResults([]); }
-      setIsLoading(false);
+      } catch {
+        if (seq === searchSeqRef.current) setResults([]);
+      }
+      if (seq === searchSeqRef.current) setIsLoading(false);
     }, 250);
   };
 
   const handleSelect = (prod: Product) => {
+    cancelPendingSearch();
+    setSelectedId(prod.id);
     onChange(prod.id, prod);
     setSelectedName(`${prod.name} — ${formatCurrency(Number(prod.unitPrice))}`);
     setQuery('');
@@ -73,7 +106,10 @@ const ProductSearch = ({ value, onChange, placeholder = 'Buscar produto...', lab
     setIsOpen(false);
   };
 
-  const handleClear = () => { onChange(''); setSelectedName(''); setQuery(''); setResults([]); setIsOpen(false); };
+  const handleClear = () => {
+    cancelPendingSearch();
+    onChange(''); setSelectedName(''); setSelectedId(''); setQuery(''); setResults([]); setIsOpen(false);
+  };
 
   return (
     <div ref={wrapperRef} className="relative space-y-2">
