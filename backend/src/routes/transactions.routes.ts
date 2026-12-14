@@ -292,62 +292,72 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
 });
 
 // =====================================================
-// DELETE /api/transactions/:id — Void/cancel transaction
+// DELETE /api/transactions/:id — Exclui lancamento (somente ADMIN)
+// Hard delete (itens em cascata). Devolve ao estoque exatamente o que a
+// venda tirou: os movimentos SALE_OUT gravados com referenceId = id. Assim
+// servico/curso (que nunca baixou estoque) e comanda aberta (DRAFT, ainda
+// sem baixa) nao inflam o estoque. Anuidade nao e excluida aqui: o
+// lancamento e espelho de AnnuityPayment e a vigencia do socio ficaria
+// errada. A auditoria guarda o lancamento completo.
 // =====================================================
-router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
+router.delete('/:id', requireRole('ADMIN'), async (req: Request, res: Response): Promise<void> => {
   try {
     const existing = await prisma.transaction.findUnique({
       where: { id: req.params.id },
       include: {
-        items: {
-          include: {
-            product: true,
-          },
-        },
+        items: true,
+        member: { select: { id: true, fullName: true, memberNumber: true } },
       },
     });
 
     if (!existing) {
-      res.status(404).json({ success: false, error: 'Transacao nao encontrada' });
+      res.status(404).json({ success: false, error: 'Lancamento nao encontrado' });
+      return;
+    }
+    if (existing.type === 'ANNUITY_PAYMENT') {
+      res.status(409).json({
+        success: false,
+        error: 'Pagamento de anuidade nao pode ser excluido por aqui (alteraria a vigencia do associado).',
+      });
       return;
     }
 
-    await prisma.$transaction(async (tx) => {
-      // Reverse stock movements for items with productId
-      const productItems = existing.items.filter((item) => item.productId);
+    const restocked = await prisma.$transaction(async (tx) => {
+      const saleMovements = await tx.stockMovement.findMany({
+        where: { referenceId: existing.id, referenceType: 'Transaction', movementType: 'SALE_OUT' },
+      });
+      const returned: { stockItemId: string; quantity: number }[] = [];
 
-      for (const item of productItems) {
-        const stockItem = await tx.stockItem.findFirst({
-          where: { productId: item.productId! },
+      for (const mv of saleMovements) {
+        const stockItem = await tx.stockItem.findUnique({ where: { id: mv.stockItemId } });
+        if (!stockItem) continue;
+        const previousStock = stockItem.currentStock;
+        const newStock = previousStock + mv.quantity;
+
+        await tx.stockItem.update({
+          where: { id: stockItem.id },
+          data: { currentStock: newStock },
         });
 
-        if (stockItem) {
-          const previousStock = stockItem.currentStock;
-          const newStock = previousStock + item.quantity;
-
-          await tx.stockItem.update({
-            where: { id: stockItem.id },
-            data: { currentStock: newStock },
-          });
-
-          await tx.stockMovement.create({
-            data: {
-              stockItemId: stockItem.id,
-              movementType: 'RETURN_IN',
-              quantity: item.quantity,
-              previousStock,
-              newStock,
-              referenceId: existing.id,
-              referenceType: 'Transaction',
-              notes: `Estorno - ${item.description}`,
-              performedById: req.user!.id,
-            },
-          });
-        }
+        await tx.stockMovement.create({
+          data: {
+            stockItemId: stockItem.id,
+            movementType: 'RETURN_IN',
+            quantity: mv.quantity,
+            previousStock,
+            newStock,
+            referenceId: existing.id,
+            referenceType: 'Transaction',
+            notes: `Estorno (lancamento excluido) - ${mv.notes ?? ''}`.trim(),
+            performedById: req.user!.id,
+          },
+        });
+        returned.push({ stockItemId: stockItem.id, quantity: mv.quantity });
       }
 
-      // Delete transaction (items cascade due to onDelete: Cascade)
-      await tx.transaction.delete({ where: { id: req.params.id } });
+      // Itens saem em cascata (onDelete: Cascade)
+      await tx.transaction.delete({ where: { id: existing.id } });
+      return returned;
     });
 
     await createAuditLog({
@@ -358,17 +368,30 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
       userId: existing.memberId,
       previousData: {
         type: existing.type,
+        status: existing.status,
         totalAmount: Number(existing.totalAmount),
-        itemCount: existing.items.length,
+        discount: Number(existing.discount ?? 0),
+        paymentMethod: existing.paymentMethod,
+        transactionDate: existing.transactionDate.toISOString(),
+        notes: existing.notes,
+        registeredById: existing.registeredById,
+        items: existing.items.map((i) => ({
+          description: i.description,
+          productId: i.productId,
+          quantity: i.quantity,
+          unitPrice: Number(i.unitPrice),
+          subtotal: Number(i.subtotal),
+        })),
+        restocked,
       },
-      description: `Venda ${existing.id} estornada / cancelada`,
+      description: `Lancamento excluido: ${existing.member.fullName} — R$ ${Number(existing.totalAmount).toFixed(2)} (${existing.items.map((i) => i.description).join(', ') || existing.type})`,
       ipAddress: req.ip as string | undefined,
     });
 
-    res.json({ success: true, message: 'Transacao cancelada com sucesso' });
+    res.json({ success: true, data: { id: existing.id, restockedItems: restocked.length } });
   } catch (error) {
-    console.error('Erro ao cancelar transacao:', error);
-    res.status(500).json({ success: false, error: 'Erro ao cancelar transacao' });
+    console.error('Erro ao excluir lancamento:', error);
+    res.status(500).json({ success: false, error: 'Erro ao excluir lancamento' });
   }
 });
 

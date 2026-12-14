@@ -52,11 +52,13 @@ import {
   Download,
   CreditCard,
   Printer,
+  Trash2,
 } from 'lucide-react';
+import ConfirmDialog from '@/components/shared/ConfirmDialog';
 
 import api from '@/services/api';
 import { transactionTypeLabels, expenseCategoryLabels } from '@/lib/constants';
-import { formatCurrency, formatDate } from '@/lib/formatters';
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters';
 import { useToast } from '@/hooks/use-toast';
 
 import {
@@ -108,6 +110,9 @@ const FinancialPage = () => {
   const [transactions, setTransactions] = useState<any[]>([]);
   const [txTotalPages, setTxTotalPages] = useState(1);
   const [txPage, setTxPage] = useState(1);
+  // Exclusao de lancamento (pagina ja e so ADMIN; backend tambem exige ADMIN)
+  const [txToDelete, setTxToDelete] = useState<any | null>(null);
+  const [deletingTx, setDeletingTx] = useState(false);
   const [txPaymentFilter, setTxPaymentFilter] = useState<string>('all');
   const [txLoading, setTxLoading] = useState(true);
 
@@ -187,6 +192,27 @@ const FinancialPage = () => {
     }
     setTxLoading(false);
   }, [range.startDate, range.endDate, txPage, txPaymentFilter, toast]);
+
+  const handleDeleteTx = async () => {
+    if (!txToDelete) return;
+    setDeletingTx(true);
+    try {
+      const res = await api.delete(`/api/transactions/${txToDelete.id}`);
+      if (res.data?.success) {
+        toast({ title: 'Lançamento excluído', description: 'Registrado na auditoria.' });
+        setTxToDelete(null);
+        fetchTransactions();
+        fetchDashboard(true);
+      }
+    } catch (e: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao excluir lançamento',
+        description: e?.response?.data?.error || 'Tente novamente.',
+      });
+    }
+    setDeletingTx(false);
+  };
 
   const fetchExpenses = useCallback(async () => {
     setExpLoading(true);
@@ -686,6 +712,7 @@ const FinancialPage = () => {
                     <TableHead className="text-muted-foreground font-tactical text-right">Desconto</TableHead>
                     <TableHead className="text-muted-foreground font-tactical text-right">Valor</TableHead>
                     <TableHead className="text-muted-foreground font-tactical">Pgto</TableHead>
+                    <TableHead className="w-10" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -693,11 +720,16 @@ const FinancialPage = () => {
                     const discount = Number(t.discount ?? 0);
                     return (
                       <TableRow key={t.id} className="border-border">
-                        <TableCell className="text-muted-foreground font-tactical text-sm">
-                          {formatDate(t.transactionDate)}
+                        <TableCell className="text-muted-foreground font-tactical text-sm whitespace-nowrap">
+                          {formatDateTime(t.transactionDate)}
                         </TableCell>
                         <TableCell className="text-foreground/85 font-tactical text-sm">
                           {transactionTypeLabels[t.type] || t.type}
+                          {t.items?.length > 0 && (
+                            <span className="block text-xs text-muted-foreground/80 truncate max-w-[16rem]">
+                              {t.items.map((i: any) => i.description).join(', ')}
+                            </span>
+                          )}
                         </TableCell>
                         <TableCell className="text-foreground font-tactical text-sm">
                           {t.member?.fullName}
@@ -714,6 +746,19 @@ const FinancialPage = () => {
                         </TableCell>
                         <TableCell className="text-muted-foreground font-tactical text-sm">
                           {t.paymentMethod || '—'}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {t.type !== 'ANNUITY_PAYMENT' && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Excluir lançamento"
+                              onClick={() => setTxToDelete(t)}
+                              className="h-8 w-8 text-muted-foreground hover:text-red-700 dark:hover:text-red-400"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
                         </TableCell>
                       </TableRow>
                     );
@@ -935,6 +980,24 @@ const FinancialPage = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!txToDelete}
+        onOpenChange={(open) => { if (!open && !deletingTx) setTxToDelete(null); }}
+        title="Excluir lançamento"
+        description={
+          txToDelete
+            ? `Excluir o lançamento de ${txToDelete.member?.fullName ?? '—'} de ${formatDateTime(txToDelete.transactionDate)}, ` +
+              `${formatCurrency(Number(txToDelete.totalAmount))}` +
+              (txToDelete.items?.length ? ` (${txToDelete.items.map((i: any) => i.description).join(', ')})` : '') +
+              '? Ele some do caixa e do financeiro; produtos voltam ao estoque. Não dá para desfazer (fica registrado na auditoria).'
+            : ''
+        }
+        variant="destructive"
+        confirmLabel="Excluir"
+        onConfirm={handleDeleteTx}
+        isLoading={deletingTx}
+      />
     </div>
   );
 };
