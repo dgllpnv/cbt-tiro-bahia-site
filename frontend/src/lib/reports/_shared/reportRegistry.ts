@@ -483,7 +483,7 @@ export const REPORT_REGISTRY: ReportConfig[] = [
       const data = await reportsService.declarationData(f.memberId);
       const pdf = buildDGAPdf(data);
       const filename = `DGA-${data.member.fullName.replace(/\s+/g, '_')}.pdf`;
-      return finalizeReportOutput(pdf, filename);
+      return finalizeReportOutput(pdf, filename, { signedBy: 'member' });
     },
   },
   {
@@ -498,7 +498,7 @@ export const REPORT_REGISTRY: ReportConfig[] = [
       const data = await reportsService.declarationData(f.memberId);
       const pdf = buildDGA2Pdf(data);
       const filename = `DGA2-${data.member.fullName.replace(/\s+/g, '_')}.pdf`;
-      return finalizeReportOutput(pdf, filename);
+      return finalizeReportOutput(pdf, filename, { signedBy: 'member' });
     },
   },
   {
@@ -513,7 +513,7 @@ export const REPORT_REGISTRY: ReportConfig[] = [
       const data = await reportsService.declarationData(f.memberId);
       const pdf = buildDSAPdf(data);
       const filename = `DSA-${data.member.fullName.replace(/\s+/g, '_')}.pdf`;
-      return finalizeReportOutput(pdf, filename);
+      return finalizeReportOutput(pdf, filename, { signedBy: 'member' });
     },
   },
   {
@@ -528,7 +528,7 @@ export const REPORT_REGISTRY: ReportConfig[] = [
       const data = await reportsService.declarationData(f.memberId);
       const pdf = buildDSA2Pdf(data);
       const filename = `DSA2-${data.member.fullName.replace(/\s+/g, '_')}.pdf`;
-      return finalizeReportOutput(pdf, filename);
+      return finalizeReportOutput(pdf, filename, { signedBy: 'member' });
     },
   },
   {
@@ -543,7 +543,7 @@ export const REPORT_REGISTRY: ReportConfig[] = [
       const data = await reportsService.declarationData(f.memberId);
       const pdf = buildDICPdf(data);
       const filename = `DIC-${data.member.fullName.replace(/\s+/g, '_')}.pdf`;
-      return finalizeReportOutput(pdf, filename);
+      return finalizeReportOutput(pdf, filename, { signedBy: 'member' });
     },
   },
   {
@@ -558,7 +558,7 @@ export const REPORT_REGISTRY: ReportConfig[] = [
       const data = await reportsService.declarationData(f.memberId);
       const pdf = buildDCPdf(data);
       const filename = `DC-${data.member.fullName.replace(/\s+/g, '_')}.pdf`;
-      return finalizeReportOutput(pdf, filename);
+      return finalizeReportOutput(pdf, filename, { signedBy: 'member' });
     },
   },
   {
@@ -633,7 +633,7 @@ export const REPORT_REGISTRY: ReportConfig[] = [
       const data = await reportsService.declarationData(f.memberId);
       const pdf = buildRSDPdf(data);
       const filename = `RSD-${data.member.fullName.replace(/\s+/g, '_')}.pdf`;
-      return finalizeReportOutput(pdf, filename);
+      return finalizeReportOutput(pdf, filename, { signedBy: 'member' });
     },
   },
 ];

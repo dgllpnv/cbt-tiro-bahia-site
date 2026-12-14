@@ -28,6 +28,11 @@ export interface SignatureOutcome {
   attempted: boolean;
   /** Motivo da falha (mensagem do backend), quando `attempted && !signed`. */
   reason?: string;
+  /**
+   * Declaracao assinada pelo proprio associado (DSA, DGA, DIC...): sai sem o
+   * selo do clube, de proposito, com a linha livre para o associado assinar.
+   */
+  signedByMember?: boolean;
 }
 
 const NOT_CONFIGURED: SignatureOutcome = { signed: false, attempted: false };
@@ -136,7 +141,21 @@ export interface ReportOutput {
  * de antes — so que assina primeiro quando ha certificado configurado e
  * informa em `signature` se a assinatura realmente saiu.
  */
-export async function finalizeReportOutput(pdf: jsPDF, filename: string): Promise<ReportOutput> {
+export async function finalizeReportOutput(
+  pdf: jsPDF,
+  filename: string,
+  opts: { signedBy?: 'club' | 'member' } = {},
+): Promise<ReportOutput> {
+  // Declaracao do associado nao leva o e-CPF do clube: o clube nao e o
+  // declarante e o selo ficaria sobre a linha de assinatura do socio.
+  if (opts.signedBy === 'member') {
+    return {
+      filename,
+      blobUrl: URL.createObjectURL(pdf.output('blob')),
+      save: () => pdf.save(filename),
+      signature: { ...NOT_CONFIGURED, signedByMember: true },
+    };
+  }
   const { blob, outcome } = await trySignPdf(pdf, filename);
   if (blob) {
     return {

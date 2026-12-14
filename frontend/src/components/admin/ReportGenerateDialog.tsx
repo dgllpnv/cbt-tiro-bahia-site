@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Loader2, Eye, Download, AlertCircle, ShieldAlert } from 'lucide-react';
+import { Loader2, Eye, Download, AlertCircle, ShieldAlert, PenLine } from 'lucide-react';
 import MemberSearch from '@/components/shared/MemberSearch';
 import type { ReportConfig, ReportFilterValues } from '@/lib/reports/_shared/reportRegistry';
 import type { ClubSettings } from '@/services/clubSettingsService';
@@ -29,6 +29,7 @@ const ReportGenerateDialog = ({ report, club, onClose }: ReportGenerateDialogPro
   const [resultFilename, setResultFilename] = useState<string | null>(null);
   const [resultSave, setResultSave] = useState<(() => void) | null>(null);
   const [signatureWarn, setSignatureWarn] = useState<string | null>(null);
+  const [signedByMember, setSignedByMember] = useState(false);
 
   // Inicializa valores default ao abrir
   useEffect(() => {
@@ -72,6 +73,7 @@ const ReportGenerateDialog = ({ report, club, onClose }: ReportGenerateDialogPro
     if (resultBlobUrl) URL.revokeObjectURL(resultBlobUrl);
     setResultBlobUrl(null);
     setSignatureWarn(null);
+    setSignedByMember(false);
 
     try {
       const result = await report.generate(filterValues, club);
@@ -79,6 +81,7 @@ const ReportGenerateDialog = ({ report, club, onClose }: ReportGenerateDialogPro
       setResultFilename(result.filename);
       setResultSave(() => result.save);
       setSignatureWarn(signatureWarning(result.signature));
+      setSignedByMember(!!result.signature.signedByMember);
     } catch (err: any) {
       console.error('[ReportGenerate]', err);
       setError(err?.response?.data?.error || err?.message || 'Erro ao gerar relatório');
@@ -297,6 +300,16 @@ const ReportGenerateDialog = ({ report, club, onClose }: ReportGenerateDialogPro
               <span className="block mt-1 text-xs opacity-80">
                 Corrija o certificado em Dados do Clube → Assinatura Digital e gere o documento novamente.
               </span>
+            </span>
+          </div>
+        )}
+
+        {resultBlobUrl && signedByMember && (
+          <div className="flex items-start gap-2 p-3 rounded-md bg-blue-500/10 border border-blue-500/30 text-blue-700 dark:text-blue-300 text-sm font-tactical">
+            <PenLine size={16} className="flex-shrink-0 mt-0.5" />
+            <span>
+              Declaração do associado: sai sem a assinatura digital do clube. O próprio associado assina — à mão ou
+              pelo gov.br (assinador.iti.br).
             </span>
           </div>
         )}
