@@ -6,7 +6,9 @@ import { createAuditLog } from '../services/auditService.js';
 
 const router = Router();
 
-// Acesso completo a ADMIN e CASHIER (operacao de balcao).
+// Leitura: ADMIN e CASHIER (balcao precisa ver produtos e estoque).
+// Escrita (cadastro, edicao, entrada/saida manual): so ADMIN, a pedido do
+// clube. A venda continua baixando o estoque pela rota de transacoes.
 router.use(authMiddleware);
 router.use(requireRole('ADMIN', 'CASHIER'));
 
@@ -219,7 +221,7 @@ const adjustStockSchema = z.object({
   notes: z.string().optional(),
 });
 
-router.post('/adjust', async (req: Request, res: Response): Promise<void> => {
+router.post('/adjust', requireRole('ADMIN'), async (req: Request, res: Response): Promise<void> => {
   try {
     const data = adjustStockSchema.parse(req.body);
 
@@ -313,7 +315,7 @@ const minimumSchema = z.object({
   minimumStock: z.number().int().min(0, 'Minimo deve ser >= 0'),
 });
 
-router.patch('/:productId/minimum', async (req: Request, res: Response): Promise<void> => {
+router.patch('/:productId/minimum', requireRole('ADMIN'), async (req: Request, res: Response): Promise<void> => {
   try {
     const data = minimumSchema.parse(req.body);
     const stockItem = await prisma.stockItem.findFirst({

@@ -144,6 +144,9 @@ function CategoryChip({
 const ProductsPage = () => {
   const { toast } = useToast();
   const { isCashier } = useAuth();
+  // Cadastro de produto e entrada/saida manual de estoque: so admin (pedido
+  // do clube). O caixa consulta; a venda baixa o estoque sozinha.
+  const canEdit = !isCashier;
 
   // Lista
   const [items, setItems] = useState<ProductWithStock[]>([]);
@@ -454,15 +457,21 @@ const ProductsPage = () => {
     <div>
       <PageHeader
         title="Produtos"
-        description="Catalogo unificado: cadastro, precos, estoque e ajustes em um so lugar"
+        description={
+          canEdit
+            ? 'Catalogo unificado: cadastro, precos, estoque e ajustes em um so lugar'
+            : 'Consulta de produtos, precos e estoque. Cadastro e ajustes de estoque sao feitos pelo administrador.'
+        }
         actions={
-          <Button
-            onClick={openNewProduct}
-            className="bg-cbt-orange hover:bg-cbt-orange/90 text-foreground font-tactical"
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            Novo Produto
-          </Button>
+          canEdit ? (
+            <Button
+              onClick={openNewProduct}
+              className="bg-cbt-orange hover:bg-cbt-orange/90 text-foreground font-tactical"
+            >
+              <Plus className="h-4 w-4 mr-2" />
+              Novo Produto
+            </Button>
+          ) : undefined
         }
       />
 
@@ -579,6 +588,11 @@ const ProductsPage = () => {
                 return (
                   <TableRow key={item.id} className="border-border hover:bg-muted/40">
                     <TableCell>
+                      {!canEdit ? (
+                        <div className="h-9 w-9 rounded-md bg-muted border border-border flex items-center justify-center">
+                          <ProductIcon product={p} size={20} />
+                        </div>
+                      ) : (
                       <button
                         type="button"
                         onClick={() => openInlinePicker(p)}
@@ -590,6 +604,7 @@ const ProductsPage = () => {
                           <ImagePlus className="h-3.5 w-3.5 text-cbt-orange" />
                         </span>
                       </button>
+                      )}
                     </TableCell>
                     <TableCell className="text-foreground font-medium font-tactical">{p.name}</TableCell>
                     <TableCell className="text-muted-foreground font-tactical text-sm">
@@ -623,6 +638,9 @@ const ProductsPage = () => {
                       )}
                     </TableCell>
                     <TableCell className="text-right">
+                      {!canEdit ? (
+                        <span className="text-muted-foreground/60 font-tactical text-xs">—</span>
+                      ) : (
                       <div className="flex items-center justify-end gap-0.5">
                         {!isService && (
                           <>
@@ -668,6 +686,7 @@ const ProductsPage = () => {
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 );

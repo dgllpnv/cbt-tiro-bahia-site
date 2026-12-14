@@ -5,7 +5,9 @@ import { authMiddleware, requireRole } from '../middleware/authMiddleware.js';
 
 const router = Router();
 
-// Acesso completo a ADMIN e CASHIER (operacao de balcao).
+// Leitura: ADMIN e CASHIER (balcao precisa ver produtos e estoque).
+// Escrita (cadastro, edicao, entrada/saida manual): so ADMIN, a pedido do
+// clube. A venda continua baixando o estoque pela rota de transacoes.
 router.use(authMiddleware);
 router.use(requireRole('ADMIN', 'CASHIER'));
 
@@ -177,7 +179,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
 // POST / — Create product (auto-create StockItem)
 // =====================================================
 
-router.post('/', async (req: Request, res: Response): Promise<void> => {
+router.post('/', requireRole('ADMIN'), async (req: Request, res: Response): Promise<void> => {
   try {
     const validation = createProductSchema.safeParse(req.body);
 
@@ -259,7 +261,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
 // PUT /:id — Update product
 // =====================================================
 
-router.put('/:id', async (req: Request, res: Response): Promise<void> => {
+router.put('/:id', requireRole('ADMIN'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 
@@ -332,7 +334,7 @@ router.put('/:id', async (req: Request, res: Response): Promise<void> => {
 // PATCH /:id/status — Toggle isActive
 // =====================================================
 
-router.patch('/:id/status', async (req: Request, res: Response): Promise<void> => {
+router.patch('/:id/status', requireRole('ADMIN'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 
@@ -376,7 +378,7 @@ router.patch('/:id/status', async (req: Request, res: Response): Promise<void> =
 // DELETE /:id — Soft delete (isActive=false)
 // =====================================================
 
-router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
+router.delete('/:id', requireRole('ADMIN'), async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
 
