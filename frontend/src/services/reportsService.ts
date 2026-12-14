@@ -223,30 +223,28 @@ export interface DeclarationDataPacket {
 }
 
 // Envio PF (DPA Base) — ver backend/src/lib/pfDpaBase.ts
-export interface PfPendingGroup {
+export interface PfExcludedGroup {
   member: { id: string; fullName: string; memberNumber: string | null };
-  firearm: string;
-  firearmId: string | null;
-  suggestedLegalGroup: string | null;
-  reasons: string[];
+  reason: string;
   count: number;
-  firstDate: string;
-  lastDate: string;
 }
 
 export interface PfDpaBaseReport {
   month: string;
   header: string[];
   rows: string[][];
-  clubErrors: string[];
-  pending: PfPendingGroup[];
-  warnings: PfPendingGroup[];
+  /** Dados do clube que sairam vazios no arquivo (nao bloqueia). */
+  clubMissing: string[];
+  /** Quantas praticas sairam com cada campo vazio. */
+  blankFields: { field: string; count: number }[];
+  excluded: PfExcludedGroup[];
   stats: {
     totalPractices: number;
     exported: number;
-    pending: number;
+    excluded: number;
     skippedVisitors: number;
     skippedGuestVisits: number;
+    skippedNoShots: number;
   };
 }
 

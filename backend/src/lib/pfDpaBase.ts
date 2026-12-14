@@ -10,9 +10,9 @@
 // arma numa visita). Habitualidade manual tambem gera VisitDetail (Visit
 // fantasma [MANUAL]), entao entra pelo mesmo caminho.
 //
-// Linha com dado obrigatorio faltando NAO vai para o arquivo: volta como
-// pendencia para a equipe corrigir o cadastro e gerar de novo. Um registro
-// invalido pode fazer o importador da PF recusar o arquivo inteiro.
+// Geracao automatica: cada campo vem do melhor dado que o sistema tem
+// (acervo do socio, senao o registro do tiro). Campo sem dado vai vazio e
+// so CPF invalido / zero disparos tiram a pratica do arquivo.
 //
 // `legalGroup`/`suggestLegalGroup` estao duplicados em
 // frontend/src/lib/pfLegalGroups.ts — alterar os dois.
@@ -73,7 +73,79 @@ export function suggestLegalGroup(category: string | null | undefined, caliber: 
   }
   if (category === 'SHOTGUN') return PERMITTED_SHOTGUN.test(cal) ? 'ALLP' : null;
   if (category === 'RIFLE') return RESTRICTED_RIFLE.test(cal) ? 'ALRR' : null;
+  // Sem cadastro da arma (so o calibre do tiro): deduz pelo calibre. Calibres
+  // de fuzil e espingarda primeiro; o resto e o tipico de arma curta no clube.
+  if (!category) {
+    if (/(5[.,]56|\.?223|7[.,]62|\.?308|\.?30-?06)/i.test(cal)) return 'ALRR';
+    if (PERMITTED_SHOTGUN.test(cal) || /\bGA\b|gauge/i.test(cal)) return 'ALLP';
+    if (RESTRICTED_HANDGUN.test(cal)) return 'ACRR';
+    if (PERMITTED_HANDGUN.test(cal)) return 'ACLP';
+  }
   return null;
+}
+
+// ── Dados da arma a partir do registro do tiro ─────────────────────────────
+// O check-in grava o nome da arma como "G3C (SIGMA 2425886)": modelo e nº do
+// registro. Quando a arma nao esta vinculada ao acervo, e daqui que sai o
+// registro, o orgao (SIGMA = Exercito, SINARM = PF) e a marca.
+
+const MODEL_BRANDS: Array<[RegExp, string]> = [
+  [/\bglock\b/i, 'Glock'],
+  [/\bimbel\b|\bmd[0-9]\b/i, 'Imbel'],
+  [/\bcbc\b/i, 'CBC'],
+  [/\bcz\b/i, 'CZ'],
+  [/\bsig\b|sig\s*sauer|\bp320\b/i, 'Sig Sauer'],
+  [/\bbersa\b/i, 'Bersa'],
+  [/\bberetta\b/i, 'Beretta'],
+  [/\bsmith|\bs&w\b|\bm&p\b/i, 'Smith & Wesson'],
+  [/\brossi\b/i, 'Rossi'],
+  [/\bboito\b/i, 'Boito'],
+  [/\bhatsan\b/i, 'Hatsan'],
+  // Linhas da Taurus: G2C/G3C/G3 TORO/G2/GX4, TS9, TH9, PT, RT, T4, 85...
+  [/\btaurus\b|^\s*(g[23x]\s*c?\b|g3\s*t\.?o\.?r\.?o|gx4|ts\s*9|th\s*9|th\d|pt\s*\d|pt\s*g|rt\s*\d|rt\b|t4\b)/i, 'Taurus'],
+];
+
+export function parseShotFirearmName(name: string | null | undefined): {
+  model: string;
+  registration: string;
+  registrationBody: string;
+  brand: string;
+} {
+  const text = (name ?? '').trim();
+  const m = text.match(/\((SIGMA|SINARM)\s*([^)]*)\)/i);
+  const model = cleanText(text.replace(/\((SIGMA|SINARM)[^)]*\)/i, ''));
+  const registration = m ? cleanText(m[2]) : '';
+  const registrationBody = m ? (m[1].toUpperCase() === 'SIGMA' ? REGISTRATION_BODY_NAMES.EXERCITO : REGISTRATION_BODY_NAMES.PF) : '';
+  const brand = MODEL_BRANDS.find(([re]) => re.test(model))?.[1] ?? '';
+  return { model, registration, registrationBody, brand };
+}
+
+const normCal = (c: string | null | undefined) => (c ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const normReg = (c: string | null | undefined) => (c ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/**
+ * Acha no acervo do socio a arma usada no tiro quando o registro nao foi
+ * vinculado: mesmo nº de registro/serie; senao a unica arma do calibre.
+ */
+export function matchAcervoFirearm<F extends { registrationId: string | null; serialNumber: string | null; caliber: string | null }>(
+  acervo: F[],
+  shot: { firearmName: string | null; firearmRegistrationId: string | null; firearmSerial: string | null; caliber: string },
+): F | null {
+  if (acervo.length === 0) return null;
+  const reg = normReg(shot.firearmRegistrationId || parseShotFirearmName(shot.firearmName).registration);
+  if (reg) {
+    const byReg = acervo.find((f) => normReg(f.registrationId) === reg || normReg(f.serialNumber) === reg);
+    if (byReg) return byReg;
+  }
+  const serial = normReg(shot.firearmSerial);
+  if (serial) {
+    const bySerial = acervo.find((f) => normReg(f.serialNumber) === serial);
+    if (bySerial) return bySerial;
+  }
+  const cal = normCal(shot.caliber);
+  if (!cal) return null;
+  const byCal = acervo.filter((f) => normCal(f.caliber) === cal);
+  return byCal.length === 1 ? byCal[0] : null;
 }
 
 // ── Formatacao ─────────────────────────────────────────────────────────────
@@ -179,68 +251,63 @@ export interface PfPracticeInput {
 }
 
 export interface PfRowResult {
+  /** null = pratica nao pode ir (CPF invalido ou sem disparos). */
   row: string[] | null;
-  /** Impedem a linha de ir para o arquivo. */
-  errors: string[];
-  /** Linha vai, mas vale conferir. */
-  warnings: string[];
+  excludedReason?: string;
+  /** Campos que foram em branco por falta de dado no sistema. */
+  blankFields: string[];
 }
 
+/** Dados do clube que faltam (o arquivo sai mesmo assim, com o campo vazio). */
 export function clubErrors(club: PfClubData | null): string[] {
   const errs: string[] = [];
-  if (!club || !isValidCnpj(club.cnpj)) errs.push('CNPJ do clube ausente ou inválido');
-  if (!club?.crPj?.trim() || isPlaceholder(club.crPj)) errs.push('CR do clube não informado (ou provisório)');
-  if (!club?.crPjValidUntil) errs.push('Validade do CR do clube não informada');
+  if (!club || !isValidCnpj(club.cnpj)) errs.push('CNPJ do clube');
+  if (!club?.crPj?.trim() || isPlaceholder(club.crPj)) errs.push('CR do clube');
+  if (!club?.crPjValidUntil) errs.push('Validade do CR do clube');
   return errs;
 }
 
+// Monta a linha com o melhor dado disponivel: cadastro da arma no acervo,
+// senao o que foi gravado no tiro (nome "Modelo (SIGMA nº)", calibre).
+// So fica de fora o que nao identifica a pessoa (CPF invalido) ou nao e
+// pratica (zero disparos); o resto vai, com o campo vazio se nao houver dado.
 export function buildPfRow(p: PfPracticeInput, club: PfClubData): PfRowResult {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-
   const cpf = onlyDigits(p.member.cpf);
-  if (!isValidCpf(cpf)) errors.push('CPF inválido');
-  if (!p.member.cr?.trim() || isPlaceholder(p.member.cr)) errors.push('Sócio sem número de CR');
-  if (!p.member.crExpiry) errors.push('Sócio sem validade do CR');
-  else if (p.member.crExpiry.getTime() < p.visit.visitDate.getTime()) warnings.push('CR vencido na data do tiro');
+  if (!isValidCpf(cpf)) return { row: null, excludedReason: 'CPF inválido no cadastro', blankFields: [] };
+  if (!(p.shotsFired > 0)) return { row: null, excludedReason: 'Registro sem disparos', blankFields: [] };
 
   const f = p.firearm;
-  if (!f) {
-    errors.push(
-      p.firearmOwnership === 'THIRD_PARTY'
-        ? 'Arma de terceiro/clube (sem registro no acervo)'
-        : 'Arma não vinculada ao acervo do sócio',
-    );
-  }
-  // Snapshot gravado no tiro tem prioridade (documento historico); o
-  // cadastro atual da arma completa o que o snapshot nao tem.
-  const registration = cleanText(p.firearmRegistrationId || f?.registrationId);
+  const shot = parseShotFirearmName(p.firearmName);
+  const registration = cleanText(p.firearmRegistrationId || f?.registrationId || shot.registration);
+  const body = (f?.registrationBody && REGISTRATION_BODY_NAMES[f.registrationBody]) || shot.registrationBody;
   const serial = cleanText(p.firearmSerial || f?.serialNumber);
-  const brand = cleanText(f?.brand);
-  const body = f?.registrationBody ? REGISTRATION_BODY_NAMES[f.registrationBody] ?? '' : '';
-  const group = f?.legalGroup && (PF_LEGAL_GROUPS as readonly string[]).includes(f.legalGroup) ? f.legalGroup : '';
-  if (f) {
-    if (!registration) errors.push('Arma sem nº de registro (SIGMA/SINARM)');
-    if (!body) errors.push('Arma sem órgão de registro');
-    if (!serial) errors.push('Arma sem nº de série');
-    if (!brand) errors.push('Arma sem marca');
-    if (!group) errors.push('Arma sem grupo legal (PF)');
-    if (!f.crafNumber?.trim()) warnings.push('Arma sem nº do CRAF');
-  }
-  if (!(p.shotsFired > 0)) errors.push('Linha sem disparos');
+  const brand = cleanText(f?.brand) || shot.brand;
+  const savedGroup = f?.legalGroup && (PF_LEGAL_GROUPS as readonly string[]).includes(f.legalGroup) ? f.legalGroup : '';
+  const group = savedGroup || suggestLegalGroup(f?.category ?? null, f?.caliber || p.caliber) || '';
+  const cr = isPlaceholder(p.member.cr) ? '' : cleanText(p.member.cr);
+  const clubCnpj = isValidCnpj(club.cnpj) ? onlyDigits(club.cnpj) : '';
+  const clubCr = isPlaceholder(club.crPj) ? '' : cleanText(club.crPj);
 
-  if (errors.length > 0) return { row: null, errors, warnings };
+  const blankFields: string[] = [];
+  if (!cr) blankFields.push('CR do sócio');
+  if (!p.member.crExpiry) blankFields.push('Validade do CR do sócio');
+  if (!registration) blankFields.push('Registro da arma');
+  if (!body) blankFields.push('Órgão do registro');
+  if (!serial) blankFields.push('Nº de série');
+  if (!brand) blankFields.push('Marca');
+  if (!f?.crafNumber?.trim()) blankFields.push('Nº do CRAF');
+  if (!group) blankFields.push('Grupo da arma');
 
   const isCompetition = p.visit.activityType === 'COMPETITION';
   const row = [
     cpf,
-    cleanText(p.member.cr),
+    cr,
     fmtDate(p.member.crExpiry),
     registration,
     body,
     serial,
     brand,
-    cleanText(f!.crafNumber),
+    cleanText(f?.crafNumber),
     group,
     LIVRO_SISTEMA,
     p.detailId,
@@ -251,10 +318,10 @@ export function buildPfRow(p: PfPracticeInput, club: PfClubData): PfRowResult {
     // A PF nao define NIVEL para treino; pratica no proprio clube = Municipal.
     // Competicoes registradas aqui sao as do clube (promotor = o clube).
     'Municipal',
-    isCompetition ? onlyDigits(club.cnpj) : '',
-    onlyDigits(club.cnpj),
-    cleanText(club.crPj),
+    isCompetition ? clubCnpj : '',
+    clubCnpj,
+    clubCr,
     fmtDate(club.crPjValidUntil),
   ];
-  return { row, errors, warnings };
+  return { row, blankFields };
 }

@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Download, FileSpreadsheet, Loader2, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Download, Loader2 } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
 import PfLegalGroupReview from '@/components/admin/PfLegalGroupReview';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { formatCalendarDate } from '@/lib/dateOnly';
-import { reportsService, type PfDpaBaseReport, type PfPendingGroup } from '@/services/reportsService';
+import { reportsService, type PfDpaBaseReport } from '@/services/reportsService';
 
 // =====================================================
 // Envio PF — CSV de habitualidade para o DPA Base (Policia Federal).
-// O backend devolve as linhas ja no layout oficial; aqui so montamos o
-// arquivo (UTF-8 sem BOM, virgula, tudo entre aspas) e mostramos o que
-// ficou de fora para a equipe corrigir o cadastro antes de enviar.
+// Um clique: o backend monta as linhas com o que o sistema tem (acervo do
+// socio, senao o registro do tiro) e o navegador ja baixa o arquivo
+// (UTF-8 sem BOM, virgula, tudo entre aspas). O resto da tela e so
+// informativo: nada aqui impede o download.
 // =====================================================
 
 const DPA_GUIDE_URL = 'https://www.gov.br/pf/pt-br/assuntos/armas/dpa-base-2013-guia-rapido-2013-entidade-de-tiro';
@@ -50,70 +50,16 @@ function downloadCsv(content: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const Stat = ({ label, value, tone }: { label: string; value: number; tone?: 'ok' | 'warn' | 'muted' }) => (
-  <div className="bg-card border border-border rounded-lg p-4">
-    <p className="text-xs font-tactical text-muted-foreground">{label}</p>
-    <p
-      className={`text-2xl font-military font-bold ${
-        tone === 'ok' ? 'text-green-700 dark:text-green-400' : tone === 'warn' ? 'text-amber-700 dark:text-amber-400' : 'text-foreground'
-      }`}
-    >
-      {value}
-    </p>
-  </div>
-);
+const fileName = (month: string) => `habitualidade-PF-CBT-${month}.csv`;
 
-// Aba do cadastro do socio onde cada pendencia se corrige.
-function fixTab(reasons: string[]): string {
-  if (reasons.some((r) => r.startsWith('Arma não vinculada') || r.startsWith('Arma de terceiro'))) return 'habitualidade';
-  if (reasons.some((r) => r.startsWith('Arma'))) return 'armas';
-  return 'dados';
-}
-
-const GroupTable = ({ groups, kind }: { groups: PfPendingGroup[]; kind: 'pending' | 'warning' }) => (
-  <div className="overflow-x-auto">
-    <table className="w-full text-sm font-tactical">
-      <thead>
-        <tr className="text-left text-xs text-muted-foreground border-b border-border">
-          <th className="py-2 pr-3">Sócio</th>
-          <th className="py-2 pr-3">Arma</th>
-          <th className="py-2 pr-3">{kind === 'pending' ? 'O que falta' : 'Aviso'}</th>
-          <th className="py-2 pr-3 text-right">Práticas</th>
-          <th className="py-2">Datas</th>
-        </tr>
-      </thead>
-      <tbody>
-        {groups.map((g, i) => (
-          <tr key={i} className="border-b border-border/60 align-top">
-            <td className="py-2 pr-3">
-              <Link to={`/admin/associados/${g.member.id}?tab=${fixTab(g.reasons)}`} className="text-cbt-orange hover:underline">
-                {g.member.fullName}
-              </Link>
-              {g.member.memberNumber && <span className="text-muted-foreground"> · nº {g.member.memberNumber}</span>}
-            </td>
-            <td className="py-2 pr-3">{g.firearm}</td>
-            <td className="py-2 pr-3">
-              <ul className="space-y-0.5">
-                {g.reasons.map((r) => (
-                  <li key={r}>
-                    {r}
-                    {r.startsWith('Arma sem grupo legal') && g.suggestedLegalGroup && (
-                      <span className="text-muted-foreground"> (sugestão: {g.suggestedLegalGroup})</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </td>
-            <td className="py-2 pr-3 text-right">{g.count}</td>
-            <td className="py-2 whitespace-nowrap text-muted-foreground">
-              {formatCalendarDate(g.firstDate)}
-              {g.lastDate !== g.firstDate && ` a ${formatCalendarDate(g.lastDate)}`}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  </div>
+const Details = ({ title, children }: { title: React.ReactNode; children: React.ReactNode }) => (
+  <details className="group bg-card/50 border border-border rounded-lg">
+    <summary className="cursor-pointer list-none p-4 flex items-center justify-between gap-2 font-tactical text-sm text-foreground">
+      <span>{title}</span>
+      <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
+    </summary>
+    <div className="px-4 pb-4">{children}</div>
+  </details>
 );
 
 const PfDpaBasePage = () => {
@@ -122,10 +68,14 @@ const PfDpaBasePage = () => {
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState<PfDpaBaseReport | null>(null);
 
+  const download = (r: PfDpaBaseReport) => downloadCsv(buildCsv(r.header, r.rows), fileName(r.month));
+
   const generate = async () => {
     setLoading(true);
     try {
-      setReport(await reportsService.pfDpaBase(month));
+      const r = await reportsService.pfDpaBase(month);
+      setReport(r);
+      if (r.rows.length > 0) download(r);
     } catch (err: any) {
       setReport(null);
       toast({ variant: 'destructive', title: 'Erro ao gerar', description: err?.response?.data?.error || 'Falha ao montar o arquivo' });
@@ -134,16 +84,11 @@ const PfDpaBasePage = () => {
     }
   };
 
-  const blocked = !!report && report.clubErrors.length > 0;
-  const canDownload = !!report && !blocked && report.rows.length > 0;
-
-  const handleDownload = () => {
-    if (!report || !canDownload) return;
-    downloadCsv(buildCsv(report.header, report.rows), `habitualidade-PF-CBT-${report.month}.csv`);
-  };
+  const outside = report ? report.stats.skippedVisitors + report.stats.skippedGuestVisits : 0;
+  const noShots = report?.stats.skippedNoShots ?? 0;
 
   return (
-    <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-6">
       <Link
         to="/admin/relatorios"
         className="inline-flex items-center gap-1 text-sm font-tactical text-muted-foreground hover:text-foreground"
@@ -152,104 +97,120 @@ const PfDpaBasePage = () => {
       </Link>
       <PageHeader
         title="Envio PF (DPA Base)"
-        description={
-          <>
-            Arquivo mensal de habitualidade para a Polícia Federal, no layout oficial do DPA Base (CSV).{' '}
-            <a href={DPA_GUIDE_URL} target="_blank" rel="noreferrer" className="text-cbt-orange hover:underline">
-              Guia da PF
-            </a>
-          </>
-        }
+        description="Arquivo mensal de habitualidade para enviar à Polícia Federal. Escolha o mês e clique em Gerar: o arquivo é montado com os dados do sistema e baixado na hora."
       />
 
       <div className="bg-card border border-border rounded-lg p-5 flex flex-wrap items-end gap-3">
         <div>
-          <label className="block text-xs font-tactical text-muted-foreground mb-1">Mês das práticas</label>
-          <Input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setReport(null); }} className="bg-muted border-border w-48" />
+          <label className="block text-xs font-tactical text-muted-foreground mb-1">Mês</label>
+          <Input
+            type="month"
+            value={month}
+            onChange={(e) => { setMonth(e.target.value); setReport(null); }}
+            className="bg-muted border-border w-48"
+          />
         </div>
         <Button onClick={generate} disabled={loading || !month} className="bg-cbt-orange hover:bg-cbt-orange/90 text-foreground font-tactical">
-          {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <FileSpreadsheet className="h-4 w-4 mr-2" />}
-          Gerar
+          {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Download className="h-4 w-4 mr-2" />}
+          Gerar e baixar arquivo
         </Button>
-        {report && (
-          <Button onClick={handleDownload} disabled={!canDownload} variant="outline" className="font-tactical">
-            <Download className="h-4 w-4 mr-2" />
-            Baixar CSV ({report.rows.length} {report.rows.length === 1 ? 'prática' : 'práticas'})
-          </Button>
-        )}
       </div>
 
       {report && (
         <>
-          {blocked && (
-            <div className="border border-red-500/40 bg-red-500/10 rounded-lg p-4 text-sm font-tactical">
-              <p className="font-semibold flex items-center gap-2 text-red-700 dark:text-red-400">
-                <XCircle className="h-4 w-4" /> Dados do clube incompletos — o arquivo não pode ser gerado
+          {report.rows.length > 0 ? (
+            <div className="border border-green-600/40 bg-green-600/10 rounded-lg p-4 font-tactical text-sm space-y-2">
+              <p className="font-semibold flex items-center gap-2 text-green-700 dark:text-green-400">
+                <CheckCircle2 className="h-4 w-4" />
+                Arquivo baixado: {report.rows.length} {report.rows.length === 1 ? 'prática' : 'práticas'} de {monthLabel(report.month)}
               </p>
-              <ul className="list-disc ml-6 mt-2">
-                {report.clubErrors.map((e) => <li key={e}>{e}</li>)}
-              </ul>
-              <Link to="/admin/dados-clube" className="text-cbt-orange hover:underline inline-block mt-2">
-                Corrigir em Dados do Clube →
-              </Link>
+              <p className="text-muted-foreground">
+                {fileName(report.month)} ·{' '}
+                <button type="button" onClick={() => download(report)} className="text-cbt-orange hover:underline">
+                  baixar de novo
+                </button>
+              </p>
             </div>
-          )}
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <Stat label={`Práticas em ${monthLabel(report.month)}`} value={report.stats.totalPractices} />
-            <Stat label="No arquivo" value={report.stats.exported} tone="ok" />
-            <Stat label="Pendentes (fora do arquivo)" value={report.stats.pending} tone={report.stats.pending ? 'warn' : 'muted'} />
-            <Stat label="Visitantes/convidados (não entram)" value={report.stats.skippedVisitors + report.stats.skippedGuestVisits} tone="muted" />
-          </div>
-
-          {report.stats.totalPractices === 0 && (
-            <p className="text-sm font-tactical text-muted-foreground">Nenhuma prática registrada neste mês.</p>
-          )}
-
-          {!blocked && report.rows.length > 0 && report.pending.length === 0 && (
-            <p className="text-sm font-tactical flex items-center gap-2 text-green-700 dark:text-green-400">
-              <CheckCircle2 className="h-4 w-4" /> Todas as práticas dos sócios estão no arquivo.
+          ) : (
+            <p className="text-sm font-tactical text-muted-foreground">
+              Nenhuma prática de sócio registrada em {monthLabel(report.month)}: não há arquivo para enviar.
             </p>
           )}
 
-          {report.pending.length > 0 && (
-            <div className="bg-card/50 border border-border rounded-lg p-5">
-              <h3 className="font-military font-bold text-foreground flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-amber-600" /> Pendências — práticas que NÃO foram para o arquivo
-              </h3>
-              <p className="text-xs font-tactical text-muted-foreground mt-1 mb-3">
-                Clique no sócio para abrir a aba onde se corrige: Dados (CR), Armas (cadastro da arma) ou Habitualidade (editar o registro e marcar a arma própria usada). Depois clique em Gerar de novo. Linha incompleta pode fazer a PF recusar o arquivo inteiro, por isso fica de fora.
-              </p>
-              <GroupTable groups={report.pending} kind="pending" />
-            </div>
-          )}
-
-          {report.warnings.length > 0 && (
-            <div className="bg-card/50 border border-border rounded-lg p-5">
-              <h3 className="font-military font-bold text-foreground">Avisos — foram para o arquivo, mas vale conferir</h3>
-              <p className="text-xs font-tactical text-muted-foreground mt-1 mb-3">
-                Ex.: arma sem nº do CRAF (o campo vai vazio).
-              </p>
-              <GroupTable groups={report.warnings} kind="warning" />
-            </div>
-          )}
-
-          <div className="text-xs font-tactical text-muted-foreground border border-border rounded-lg p-4 space-y-1">
+          <div className="text-sm font-tactical border border-border rounded-lg p-4 space-y-1">
             <p className="font-semibold text-foreground">Como enviar</p>
-            <p>1. Baixe o CSV. 2. Entre no DPA Base com a conta gov.br do clube. 3. Em “Carga de arquivo de habitualidade”, arraste o arquivo ou clique em “Escolher Arquivo”.</p>
-            <p>Não abra e salve o arquivo no Excel antes de enviar: ele muda o formato (separador, aspas e codificação).</p>
-            <p>Gere cada mês uma única vez depois de corrigir as pendências; reenviar o mesmo mês pode duplicar registros na PF.</p>
+            <ol className="list-decimal ml-5 text-muted-foreground space-y-0.5">
+              <li>Entre no DPA Base com a conta gov.br do clube.</li>
+              <li>Em “Carga de arquivo de habitualidade”, envie o arquivo baixado.</li>
+            </ol>
+            <p className="text-xs text-muted-foreground pt-1">
+              Não abra nem salve o arquivo no Excel antes de enviar (ele muda o formato). Envie cada mês uma vez só.{' '}
+              <a href={DPA_GUIDE_URL} target="_blank" rel="noreferrer" className="text-cbt-orange hover:underline">
+                Guia da PF
+              </a>
+            </p>
           </div>
+
+          {report.excluded.length > 0 && (
+            <div className="border border-amber-500/40 bg-amber-500/10 rounded-lg p-4 font-tactical text-sm">
+              <p className="font-semibold flex items-center gap-2 text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="h-4 w-4" />
+                {report.stats.excluded} {report.stats.excluded === 1 ? 'prática ficou' : 'práticas ficaram'} fora do arquivo
+              </p>
+              <p className="text-muted-foreground mt-1 mb-2">
+                O CPF no cadastro destes sócios está errado. Corrija o CPF e gere de novo, ou envie estes no mês seguinte.
+              </p>
+              <ul className="space-y-0.5">
+                {report.excluded.map((g) => (
+                  <li key={`${g.member.id}-${g.reason}`}>
+                    <Link to={`/admin/associados/${g.member.id}?tab=dados`} className="text-cbt-orange hover:underline">
+                      {g.member.fullName}
+                    </Link>
+                    <span className="text-muted-foreground">
+                      {' '}· {g.reason} · {g.count} {g.count === 1 ? 'prática' : 'práticas'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {(report.blankFields.length > 0 || report.clubMissing.length > 0 || outside > 0 || noShots > 0) && (
+            <Details title="Detalhes do arquivo (opcional)">
+              <div className="space-y-3 text-sm font-tactical text-muted-foreground">
+                {report.clubMissing.length > 0 && (
+                  <p>
+                    Dados do clube que foram em branco: {report.clubMissing.join(', ')}.{' '}
+                    <Link to="/admin/dados-clube" className="text-cbt-orange hover:underline">Preencher em Dados do Clube</Link>
+                  </p>
+                )}
+                {report.blankFields.length > 0 && (
+                  <div>
+                    <p className="mb-1">Campos que o sistema ainda não tem e foram em branco:</p>
+                    <ul className="list-disc ml-5">
+                      {report.blankFields.map((b) => (
+                        <li key={b.field}>
+                          {b.field}: {b.count} {b.count === 1 ? 'prática' : 'práticas'}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-xs mt-1">Completar o acervo do sócio (aba Armas) preenche esses campos nos próximos meses.</p>
+                  </div>
+                )}
+                {outside > 0 && <p>Visitantes e visitas de convidado não entram ({outside}).</p>}
+                {noShots > 0 && <p>Registros com zero disparos não entram ({noShots}).</p>}
+              </div>
+            </Details>
+          )}
         </>
       )}
 
-      <div className="bg-card/50 border border-border rounded-lg p-5">
-        <h3 className="font-military font-bold text-foreground">Grupo legal das armas (campo GRUPO_ARMA)</h3>
-        <p className="text-xs font-tactical text-muted-foreground mt-1 mb-3">
-          Arma sem grupo legal não entra no arquivo. Confira, marque e salve várias de uma vez.
+      <Details title="Grupo legal das armas do acervo (opcional)">
+        <p className="text-xs font-tactical text-muted-foreground mb-3">
+          O arquivo já usa o grupo pelo calibre automaticamente. Aqui dá para confirmar e gravar no cadastro das armas.
         </p>
-        <PfLegalGroupReview onSaved={() => { if (report) generate(); }} />
-      </div>
+        <PfLegalGroupReview onSaved={() => {}} />
+      </Details>
     </div>
   );
 };

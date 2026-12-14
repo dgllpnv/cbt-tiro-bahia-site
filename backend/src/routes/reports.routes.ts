@@ -5,7 +5,7 @@ import { prisma } from '../lib/prisma.js';
 import { authMiddleware, requireRole } from '../middleware/authMiddleware.js';
 import { createAuditLog } from '../services/auditService.js';
 import { startOfYearUtc, endOfYearUtc, utcDate } from '../lib/dateOnly.js';
-import { PF_CSV_HEADER, buildPfRow, clubErrors, suggestLegalGroup } from '../lib/pfDpaBase.js';
+import { PF_CSV_HEADER, buildPfRow, clubErrors, matchAcervoFirearm } from '../lib/pfDpaBase.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -728,9 +728,9 @@ router.get('/compliance-checklist', async (req: Request, res: Response): Promise
 // =====================================================
 // ENVIO PF — CSV de habitualidade do DPA Base (Policia Federal)
 // GET /api/reports/pf-dpa-base?month=YYYY-MM
-// Devolve as linhas ja formatadas (o navegador so serializa/baixa), as
-// pendencias agrupadas por socio+arma+motivo e os alertas. Regras do layout
-// e do que bloqueia uma linha: lib/pfDpaBase.ts.
+// Devolve as linhas ja formatadas (o navegador so serializa/baixa), os
+// campos que sairam vazios (resumo) e o que ficou fora. Regras do layout e
+// de onde vem cada campo: lib/pfDpaBase.ts.
 // =====================================================
 const pfSchema = z.object({
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mes invalido (use AAAA-MM)'),
@@ -770,53 +770,37 @@ router.get('/pf-dpa-base', async (req: Request, res: Response): Promise<void> =>
       crPjValidUntil: settings?.crPjIssueDate ?? null,
     };
 
-    const rows: string[][] = [];
-    const skipped = { visitors: 0, guestVisits: 0 };
-    type Group = {
-      member: { id: string; fullName: string; memberNumber: string | null };
-      firearm: string;
-      firearmId: string | null;
-      suggestedLegalGroup: string | null;
-      reasons: string[];
-      count: number;
-      firstDate: string;
-      lastDate: string;
-    };
-    const pending = new Map<string, Group>();
-    const warnings = new Map<string, Group>();
+    // Acervo dos socios do mes: completa o tiro que nao foi vinculado a arma.
+    const memberIds = [...new Set(details.map((d) => d.member.id))];
+    const acervoRows = await prisma.memberFirearm.findMany({
+      where: { memberId: { in: memberIds } },
+      select: {
+        id: true, memberId: true, category: true, brand: true, model: true, caliber: true, serialNumber: true,
+        registrationId: true, registrationBody: true, crafNumber: true, legalGroup: true,
+      },
+    });
+    const acervo = new Map<string, typeof acervoRows>();
+    for (const f of acervoRows) {
+      const list = acervo.get(f.memberId) ?? [];
+      list.push(f);
+      acervo.set(f.memberId, list);
+    }
 
-    const addTo = (map: Map<string, Group>, d: typeof details[number], reasons: string[]) => {
-      const f = d.memberFirearm;
-      const firearm = f
-        ? [f.brand, f.model].filter(Boolean).join(' ') || f.category
-        : d.firearmName || `Arma não identificada (${d.caliber})`;
-      const key = `${d.member.id}|${f?.id ?? d.firearmName ?? d.caliber}|${reasons.join(';')}`;
-      const date = d.visit.visitDate.toISOString().slice(0, 10);
-      const g = map.get(key);
-      if (g) {
-        g.count++;
-        if (date < g.firstDate) g.firstDate = date;
-        if (date > g.lastDate) g.lastDate = date;
-        return;
-      }
-      map.set(key, {
-        member: { id: d.member.id, fullName: d.member.fullName, memberNumber: d.member.memberNumber },
-        firearm,
-        firearmId: f?.id ?? null,
-        suggestedLegalGroup: f && !f.legalGroup ? suggestLegalGroup(f.category, f.caliber) : null,
-        reasons,
-        count: 1,
-        firstDate: date,
-        lastDate: date,
-      });
-    };
+    const rows: string[][] = [];
+    const skipped = { visitors: 0, guestVisits: 0, noShots: 0 };
+    const blankCount: Record<string, number> = {};
+    type Excluded = { member: { id: string; fullName: string; memberNumber: string | null }; reason: string; count: number };
+    const excluded = new Map<string, Excluded>();
 
     for (const d of details) {
       // Visitante nao e CAC (sem CR) e visita de convidado registra o tiro de
       // outra pessoa no nome do socio — nenhum dos dois comprova habitualidade.
       if (d.member.role === 'VISITOR') { skipped.visitors++; continue; }
       if (d.visit.isGuestVisit) { skipped.guestVisits++; continue; }
+      // Registro sem disparos nao e pratica.
+      if (!(d.shotsFired > 0)) { skipped.noShots++; continue; }
 
+      const firearm = d.memberFirearm ?? matchAcervoFirearm(acervo.get(d.member.id) ?? [], d);
       const result = buildPfRow(
         {
           detailId: d.id,
@@ -829,24 +813,30 @@ router.get('/pf-dpa-base', async (req: Request, res: Response): Promise<void> =>
           caliber: d.caliber,
           member: d.member,
           visit: d.visit,
-          firearm: d.memberFirearm,
+          firearm,
         },
         club,
       );
       if (result.row) {
         rows.push(result.row);
-        if (result.warnings.length) addTo(warnings, d, result.warnings);
+        for (const field of result.blankFields) blankCount[field] = (blankCount[field] ?? 0) + 1;
       } else {
-        addTo(pending, d, result.errors);
+        const key = `${d.member.id}|${result.excludedReason}`;
+        const e = excluded.get(key);
+        if (e) e.count++;
+        else excluded.set(key, {
+          member: { id: d.member.id, fullName: d.member.fullName, memberNumber: d.member.memberNumber },
+          reason: result.excludedReason ?? 'Fora do arquivo',
+          count: 1,
+        });
       }
     }
 
-    const byName = (a: Group, b: Group) => a.member.fullName.localeCompare(b.member.fullName, 'pt-BR');
-    const pendingList = [...pending.values()].sort(byName);
-    const warningList = [...warnings.values()].sort(byName);
-    const pendingCount = pendingList.reduce((s, g) => s + g.count, 0);
+    const excludedList = [...excluded.values()].sort((a, b) => a.member.fullName.localeCompare(b.member.fullName, 'pt-BR'));
+    const excludedCount = excludedList.reduce((s, g) => s + g.count, 0);
+    const clubMissing = clubErrors(club);
 
-    await auditReport(req, 'pf-dpa-base', { month }, `Envio PF (DPA Base) ${month}: ${rows.length} praticas no arquivo, ${pendingCount} pendentes`);
+    await auditReport(req, 'pf-dpa-base', { month }, `Envio PF (DPA Base) ${month}: ${rows.length} praticas no arquivo, ${excludedCount} fora`);
 
     res.json({
       success: true,
@@ -854,15 +844,18 @@ router.get('/pf-dpa-base', async (req: Request, res: Response): Promise<void> =>
         month,
         header: PF_CSV_HEADER,
         rows,
-        clubErrors: clubErrors(club),
-        pending: pendingList,
-        warnings: warningList,
+        clubMissing,
+        blankFields: Object.entries(blankCount)
+          .map(([field, count]) => ({ field, count }))
+          .sort((a, b) => b.count - a.count),
+        excluded: excludedList,
         stats: {
           totalPractices: details.length,
           exported: rows.length,
-          pending: pendingCount,
+          excluded: excludedCount,
           skippedVisitors: skipped.visitors,
           skippedGuestVisits: skipped.guestVisits,
+          skippedNoShots: skipped.noShots,
         },
       },
     });
