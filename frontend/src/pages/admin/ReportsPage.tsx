@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Search, Loader2, Info, Filter, X } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
 import { matchesSearch } from '@/lib/searchText';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import ReportListItem from '@/components/admin/ReportListItem';
+import ReportListItem, { type ReportListEntry } from '@/components/admin/ReportListItem';
 import ReportGenerateDialog from '@/components/admin/ReportGenerateDialog';
 import {
   REPORT_REGISTRY,
@@ -24,7 +25,29 @@ const CATEGORY_ORDER: ReportCategory[] = [
 
 type TypeFilter = 'all' | 'official' | 'internal';
 
+// Itens da lista que nao geram PDF aqui: abrem a propria tela.
+type ReportEntry = ReportListEntry & { href?: string; report?: ReportConfig };
+
+const LINKED_REPORTS: ReportEntry[] = [
+  {
+    id: 'envio-pf-dpa-base',
+    title: 'Envio PF (DPA Base) — arquivo mensal de habitualidade',
+    description:
+      'CSV mensal no layout oficial do DPA Base da Polícia Federal, para a carga de arquivo de habitualidade.',
+    category: 'HABITUALIDADE',
+    isOfficial: true,
+    legalRef: 'DPA Base — Polícia Federal',
+    href: '/admin/relatorios/envio-pf',
+  },
+];
+
+const ALL_REPORTS: ReportEntry[] = [
+  ...REPORT_REGISTRY.map((r) => ({ ...r, report: r })),
+  ...LINKED_REPORTS,
+];
+
 const ReportsPage = () => {
+  const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ReportCategory | 'all'>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
@@ -42,7 +65,7 @@ const ReportsPage = () => {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return REPORT_REGISTRY.filter((r) => {
+    return ALL_REPORTS.filter((r) => {
       if (categoryFilter !== 'all' && r.category !== categoryFilter) return false;
       if (typeFilter === 'official' && !r.isOfficial) return false;
       if (typeFilter === 'internal' && r.isOfficial) return false;
@@ -55,7 +78,7 @@ const ReportsPage = () => {
 
   // Agrupa pela categoria respeitando a ordem definida
   const grouped = useMemo(() => {
-    const map: Record<string, ReportConfig[]> = {};
+    const map: Record<string, ReportEntry[]> = {};
     for (const cat of CATEGORY_ORDER) {
       const list = filtered.filter((r) => r.category === cat);
       if (list.length > 0) map[cat] = list;
@@ -67,7 +90,7 @@ const ReportsPage = () => {
   // — usado nos pills do filtro para mostrar quantos itens cada categoria tem
   const countByCategory = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const base = REPORT_REGISTRY.filter((r) => {
+    const base = ALL_REPORTS.filter((r) => {
       if (typeFilter === 'official' && !r.isOfficial) return false;
       if (typeFilter === 'internal' && r.isOfficial) return false;
       if (q && !matchesSearch(q, r.title, r.description)) {
@@ -214,7 +237,12 @@ const ReportsPage = () => {
               </div>
               <div className="space-y-1.5">
                 {grouped[cat].map((r) => (
-                  <ReportListItem key={r.id} report={r} onClick={() => setSelected(r)} />
+                  <ReportListItem
+                    key={r.id}
+                    report={r}
+                    actionLabel={r.href ? 'Abrir' : 'Gerar'}
+                    onClick={() => (r.href ? navigate(r.href) : r.report && setSelected(r.report))}
+                  />
                 ))}
               </div>
             </section>

@@ -2,9 +2,13 @@ import { FileText, ShieldCheck, ChevronRight } from 'lucide-react';
 import type { ReportConfig } from '@/lib/reports/_shared/reportRegistry';
 import { CATEGORY_LABELS } from '@/lib/reports/_shared/reportRegistry';
 
+// So os campos exibidos: aceita tambem itens que abrem outra tela (ex.: Envio PF).
+export type ReportListEntry = Pick<ReportConfig, 'id' | 'title' | 'description' | 'category' | 'isOfficial' | 'legalRef'>;
+
 interface ReportListItemProps {
-  report: ReportConfig;
+  report: ReportListEntry;
   onClick: () => void;
+  actionLabel?: string;
 }
 
 const CATEGORY_BADGE_STYLES: Record<string, string> = {
@@ -16,7 +20,7 @@ const CATEGORY_BADGE_STYLES: Record<string, string> = {
   DECLARACOES: 'bg-cbt-orange/15 text-cbt-orange border-cbt-orange/30',
 };
 
-const ReportListItem = ({ report, onClick }: ReportListItemProps) => {
+const ReportListItem = ({ report, onClick, actionLabel = 'Gerar' }: ReportListItemProps) => {
   const categoryStyle = CATEGORY_BADGE_STYLES[report.category] ?? 'bg-muted text-muted-foreground border-border';
 
   return (
@@ -64,7 +68,7 @@ const ReportListItem = ({ report, onClick }: ReportListItemProps) => {
 
       {/* Acao */}
       <div className="flex items-center gap-2 text-cbt-orange text-xs font-tactical flex-shrink-0 group-hover:translate-x-0.5 transition-transform">
-        <span className="hidden sm:inline">Gerar</span>
+        <span className="hidden sm:inline">{actionLabel}</span>
         <ChevronRight size={16} />
       </div>
     </button>

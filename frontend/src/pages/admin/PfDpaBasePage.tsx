@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Download, FileSpreadsheet, Loader2, XCircle } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
 import PfLegalGroupReview from '@/components/admin/PfLegalGroupReview';
 import { Button } from '@/components/ui/button';
@@ -144,6 +144,12 @@ const PfDpaBasePage = () => {
 
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6">
+      <Link
+        to="/admin/relatorios"
+        className="inline-flex items-center gap-1 text-sm font-tactical text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft size={14} /> Relatórios
+      </Link>
       <PageHeader
         title="Envio PF (DPA Base)"
         description={

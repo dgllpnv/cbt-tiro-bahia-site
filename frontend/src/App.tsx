@@ -150,8 +150,9 @@ const App = () => (
                   </ProtectedRoute>
                 }
               />
-              {/* Envio PF (DPA Base) — CSV mensal de habitualidade */}
-              <Route path="envio-pf" element={<PfDpaBasePage />} />
+              {/* Envio PF (DPA Base) — CSV mensal de habitualidade, dentro de Relatorios */}
+              <Route path="relatorios/envio-pf" element={<PfDpaBasePage />} />
+              <Route path="envio-pf" element={<Navigate to="/admin/relatorios/envio-pf" replace />} />
               <Route path="produtos" element={<ProductsPage />} />
               {/* Compat: rotas antigas redirecionam */}
               <Route path="cadastros" element={<Navigate to="/admin/produtos" replace />} />
