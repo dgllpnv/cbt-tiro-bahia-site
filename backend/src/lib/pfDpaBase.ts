@@ -211,6 +211,18 @@ export function fmtDateTimeBahia(d: Date | null | undefined): string {
   return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}:${p.second}`;
 }
 
+/**
+ * Data-hora da participacao: sempre o dia da visita (@db.Date). A hora vem
+ * do check-in quando ele cai nesse mesmo dia em Salvador; registros
+ * importados guardam o check-in como meia-noite UTC (= 21h do dia anterior
+ * na Bahia), e ai a hora vai 00:00:00 para nao trocar o dia.
+ */
+export function participationDateTime(visitDate: Date, checkIn: Date | null | undefined): string {
+  const day = fmtDate(visitDate);
+  const at = fmtDateTimeBahia(checkIn);
+  return at.startsWith(day) ? at : `${day} 00:00:00`;
+}
+
 /** Serializa linhas no formato exigido (todos os campos entre aspas). */
 export function toPfCsv(rows: string[][]): string {
   const line = (cols: readonly string[]) => cols.map((c) => `"${cleanText(c)}"`).join(',');
@@ -312,7 +324,7 @@ export function buildPfRow(p: PfPracticeInput, club: PfClubData): PfRowResult {
     LIVRO_SISTEMA,
     p.detailId,
     fmtDateTimeBahia(p.createdAt),
-    fmtDateTimeBahia(p.visit.checkInTime),
+    participationDateTime(p.visit.visitDate, p.visit.checkInTime),
     String(p.shotsFired),
     isCompetition ? 'Competição' : 'Treinamento',
     // A PF nao define NIVEL para treino; pratica no proprio clube = Municipal.
