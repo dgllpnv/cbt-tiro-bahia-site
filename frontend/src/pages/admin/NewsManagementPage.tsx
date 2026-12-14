@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 
 import PageHeader from '@/components/shared/PageHeader';
+import { matchesSearch } from '@/lib/searchText';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
 import EmptyState from '@/components/shared/EmptyState';
 import ConfirmDialog from '@/components/shared/ConfirmDialog';
@@ -173,13 +174,7 @@ const NewsManagementPage = () => {
     if (statusFilter === 'published') list = list.filter((n) => n.isPublished);
     if (statusFilter === 'draft') list = list.filter((n) => !n.isPublished);
     if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      list = list.filter(
-        (n) =>
-          n.title.toLowerCase().includes(q) ||
-          (n.summary ?? '').toLowerCase().includes(q) ||
-          n.content.toLowerCase().includes(q),
-      );
+      list = list.filter((n) => matchesSearch(search, n.title, n.summary, n.content));
     }
     return list;
   }, [newsList, statusFilter, search]);

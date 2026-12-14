@@ -15,6 +15,7 @@ import {
 import { GiBullets } from 'react-icons/gi';
 
 import PageHeader from '@/components/shared/PageHeader';
+import { matchesSearch } from '@/lib/searchText';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
 import EmptyState from '@/components/shared/EmptyState';
 import ConfirmDialog from '@/components/shared/ConfirmDialog';
@@ -232,8 +233,7 @@ const ProductsPage = () => {
       // Categorias sem estoque (Servico, Curso) nunca entram no filtro "estoque baixo".
       if (showLowOnly && (isStockless(it.product?.category) || !(it.currentStock <= it.minimumStock))) return false;
       if (search.trim()) {
-        const q = search.trim().toLowerCase();
-        if (!it.product?.name?.toLowerCase().includes(q)) return false;
+        if (!matchesSearch(search, it.product?.name)) return false;
       }
       return true;
     });

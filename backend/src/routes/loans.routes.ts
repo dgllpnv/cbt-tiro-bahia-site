@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, requireRole } from '../middleware/authMiddleware.js';
 import { createAuditLog } from '../services/auditService.js';
+import { idsMatchingUnaccent } from '../lib/accentSearch.js';
 
 const router = Router();
 
@@ -56,6 +57,9 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         { equipment: { serialNumber: { contains: q, mode: 'insensitive' } } },
         { member: { fullName: { contains: q, mode: 'insensitive' } } },
         { member: { memberNumber: { contains: q, mode: 'insensitive' } } },
+        // sem acento (nome do socio e do equipamento)
+        { memberId: { in: await idsMatchingUnaccent('User', q) } },
+        { equipmentId: { in: await idsMatchingUnaccent('Equipment', q) } },
       ];
     }
 

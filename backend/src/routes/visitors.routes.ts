@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, requireRole } from '../middleware/authMiddleware.js';
 import { createAuditLog } from '../services/auditService.js';
+import { idsMatchingUnaccent } from '../lib/accentSearch.js';
 import { computeAnnuityCycle } from '../lib/annuityCycle.js';
 import { formatIsoDate, todayUtc } from '../lib/dateOnly.js';
 
@@ -121,6 +122,8 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         { cpf: { contains: term, mode: 'insensitive' } },
         { phone: { contains: term, mode: 'insensitive' } },
         { email: { contains: term, mode: 'insensitive' } },
+        // sem acento ("joao" acha "João") e CPF so por digitos
+        { id: { in: await idsMatchingUnaccent('User', term) } },
       ];
     }
 

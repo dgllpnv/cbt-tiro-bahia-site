@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Search, Loader2, Info, Filter, X } from 'lucide-react';
 import PageHeader from '@/components/shared/PageHeader';
+import { matchesSearch } from '@/lib/searchText';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import ReportListItem from '@/components/admin/ReportListItem';
@@ -45,7 +46,7 @@ const ReportsPage = () => {
       if (categoryFilter !== 'all' && r.category !== categoryFilter) return false;
       if (typeFilter === 'official' && !r.isOfficial) return false;
       if (typeFilter === 'internal' && r.isOfficial) return false;
-      if (q && !r.title.toLowerCase().includes(q) && !r.description.toLowerCase().includes(q)) {
+      if (q && !matchesSearch(q, r.title, r.description)) {
         return false;
       }
       return true;
@@ -69,7 +70,7 @@ const ReportsPage = () => {
     const base = REPORT_REGISTRY.filter((r) => {
       if (typeFilter === 'official' && !r.isOfficial) return false;
       if (typeFilter === 'internal' && r.isOfficial) return false;
-      if (q && !r.title.toLowerCase().includes(q) && !r.description.toLowerCase().includes(q)) {
+      if (q && !matchesSearch(q, r.title, r.description)) {
         return false;
       }
       return true;

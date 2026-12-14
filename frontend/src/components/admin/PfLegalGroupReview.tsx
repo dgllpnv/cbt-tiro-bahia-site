@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Loader2, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { matchesSearch } from '@/lib/searchText';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { FIREARM_CATEGORIES } from '@/lib/firearmsCatalog';
@@ -54,7 +55,7 @@ const PfLegalGroupReview = ({ onSaved }: Props) => {
     const q = filter.trim().toLowerCase();
     if (!q) return items;
     return items.filter((f) =>
-      [f.member.fullName, f.member.memberNumber, f.brand, f.model, f.caliber].some((v) => v?.toLowerCase().includes(q)),
+      matchesSearch(q, f.member.fullName, f.member.memberNumber, f.brand, f.model, f.caliber),
     );
   }, [items, filter]);
 

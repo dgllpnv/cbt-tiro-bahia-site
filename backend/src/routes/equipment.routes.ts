@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, requireRole } from '../middleware/authMiddleware.js';
 import { createAuditLog } from '../services/auditService.js';
+import { idsMatchingUnaccent } from '../lib/accentSearch.js';
 
 const router = Router();
 
@@ -106,6 +107,8 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         { brand: { contains: searchTerm, mode: 'insensitive' } },
         { model: { contains: searchTerm, mode: 'insensitive' } },
         { caliber: { contains: searchTerm, mode: 'insensitive' } },
+        // sem acento
+        { id: { in: await idsMatchingUnaccent('Equipment', searchTerm) } },
       ];
     }
 

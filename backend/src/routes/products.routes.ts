@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, requireRole } from '../middleware/authMiddleware.js';
+import { idsMatchingUnaccent } from '../lib/accentSearch.js';
 
 const router = Router();
 
@@ -94,6 +95,8 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         { description: { contains: searchTerm, mode: 'insensitive' } },
         { sku: { contains: searchTerm, mode: 'insensitive' } },
         { caliber: { contains: searchTerm, mode: 'insensitive' } },
+        // sem acento ("municao" acha "Munição")
+        { id: { in: await idsMatchingUnaccent('Product', searchTerm) } },
       ];
     }
 
