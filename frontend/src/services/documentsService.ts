@@ -140,3 +140,60 @@ export async function getHabitualityDeclarationData(memberId: string, year?: num
     };
   }
 }
+
+// ── Declaracao de Visita (visitante) ────────────────────────────────────────
+
+export interface VisitDeclarationVisit {
+  id: string;
+  visitDate: string;
+  checkInTime: string;
+  checkOutTime: string | null;
+  activityType: string | null;
+  instructorName: string | null;
+  laneNumber: number | null;
+  details: Array<{
+    caliber: string;
+    firearmName: string | null;
+    shotsFired: number;
+    ammunitionType: string | null;
+  }>;
+}
+
+export interface VisitDeclarationPacket {
+  visitor: {
+    id: string;
+    fullName: string;
+    cpf: string;
+    rg: string | null;
+    rgIssuer: string | null;
+    dateOfBirth: string | null;
+    phone: string | null;
+    address: string | null;
+    neighborhood: string | null;
+    city: string | null;
+    state: string | null;
+    zipCode: string | null;
+  };
+  club: HabitualityDeclarationPacket["club"];
+  period: { from: string; to: string };
+  visits: VisitDeclarationVisit[];
+  totalsByCaliber: Array<{ caliber: string; visits: number; shots: number }>;
+  totals: { visits: number; shots: number };
+}
+
+/** Pacote da Declaracao de Visita. Lanca erro com a mensagem da API. */
+export async function getVisitDeclarationData(
+  visitorId: string,
+  from: string,
+  to: string,
+): Promise<VisitDeclarationPacket> {
+  try {
+    const response = await api.get(`/api/documents/declaration/visits/${visitorId}`, {
+      params: { from, to },
+    });
+    if (response.data.success) return response.data.data as VisitDeclarationPacket;
+    throw new Error(response.data.error || "Erro ao buscar dados da declaracao de visita");
+  } catch (error: any) {
+    throw new Error(error.response?.data?.error || error.message || "Erro ao buscar dados da declaracao de visita");
+  }
+}

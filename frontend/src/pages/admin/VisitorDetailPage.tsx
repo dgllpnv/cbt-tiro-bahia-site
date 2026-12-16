@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, type FormEvent, type ChangeEvent } from 'react';
+import { useState, useEffect, useCallback, useMemo, type FormEvent, type ChangeEvent } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, Loader2, Save, UserCheck } from 'lucide-react';
+import { ArrowLeft, FileText, Loader2, Save, UserCheck } from 'lucide-react';
 
 import PageHeader from '@/components/shared/PageHeader';
 import LoadingSpinner from '@/components/shared/LoadingSpinner';
@@ -30,6 +30,9 @@ import { formatCpf, formatPhone, formatCurrency, formatDate, formatDateTime } fr
 import { transactionTypeLabels } from '@/lib/constants';
 import ConvertVisitorDialog from '@/components/admin/ConvertVisitorDialog';
 import MemberFaceProfilesSection from '@/components/admin/MemberFaceProfilesSection';
+import ReportGenerateDialog from '@/components/admin/ReportGenerateDialog';
+import { VISIT_DECLARATION_REPORT, type ReportConfig } from '@/lib/reports/_shared/reportRegistry';
+import { getClubSettings, type ClubSettings } from '@/services/clubSettingsService';
 
 function applyCpfMask(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 11);
@@ -73,6 +76,32 @@ const VisitorDetailPage = () => {
   const [activeTab, setActiveTab] = useState<'dados' | 'visitas' | 'transacoes'>('dados');
 
   const [convertOpen, setConvertOpen] = useState(false);
+  const [declarationOpen, setDeclarationOpen] = useState(false);
+  const [club, setClub] = useState<ClubSettings | null>(null);
+
+  // Declaracao de Visita ja com este visitante e periodo desde o ano do cadastro.
+  const declarationReport = useMemo<ReportConfig | null>(() => {
+    if (!visitor) return null;
+    const fromYear = Math.min(new Date(visitor.createdAt).getFullYear(), new Date().getFullYear());
+    return {
+      ...VISIT_DECLARATION_REPORT,
+      filters: VISIT_DECLARATION_REPORT.filters.map((f) =>
+        f.key === 'visitorId'
+          ? { ...f, default: visitor.id }
+          : f.key === 'period'
+            ? { ...f, default: { ...f.default, from: `${fromYear}-01-01` } }
+            : f,
+      ),
+    };
+  }, [visitor]);
+
+  const openDeclaration = async () => {
+    if (!club) {
+      const res = await getClubSettings();
+      if (res.success) setClub(res.data);
+    }
+    setDeclarationOpen(true);
+  };
 
   const [visits, setVisits] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
@@ -217,6 +246,14 @@ const VisitorDetailPage = () => {
                 <ArrowLeft className="h-4 w-4 mr-2" />
                 Voltar
               </Link>
+            </Button>
+            <Button
+              variant="outline"
+              onClick={openDeclaration}
+              className="bg-muted border-border text-foreground/85 hover:bg-secondary hover:text-foreground font-tactical"
+            >
+              <FileText className="h-4 w-4 mr-2" />
+              Declaração de visita
             </Button>
             <Button
               onClick={() => setConvertOpen(true)}
@@ -489,6 +526,12 @@ const VisitorDetailPage = () => {
           </div>
         </TabsContent>
       </Tabs>
+
+      <ReportGenerateDialog
+        report={declarationOpen ? declarationReport : null}
+        club={club}
+        onClose={() => setDeclarationOpen(false)}
+      />
 
       <ConvertVisitorDialog
         visitor={visitor}

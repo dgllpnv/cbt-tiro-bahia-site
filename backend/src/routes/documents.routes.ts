@@ -103,6 +103,137 @@ router.get('/declaration/filiation/:memberId', async (req: Request, res: Respons
   }
 });
 
+// GET /api/documents/declaration/visits/:visitorId?from=YYYY-MM-DD&to=YYYY-MM-DD
+// Pacote da Declaracao de Visita (visitante nao acumula habitualidade, entao
+// le direto Visit + VisitDetail do periodo). Visitas de convidado de socio
+// (isGuestVisit) ficam fora: o convidado nao tem cadastro proprio.
+// Permissao: ADMIN ou CASHIER.
+const visitDeclarationQuery = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+function parseIsoDateUtc(s: string): Date | null {
+  const [y, m, d] = s.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d ? date : null;
+}
+
+router.get('/declaration/visits/:visitorId', async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (req.user?.role !== 'ADMIN' && req.user?.role !== 'CASHIER') {
+      res.status(403).json({ success: false, error: 'Permissao negada' });
+      return;
+    }
+    const q = visitDeclarationQuery.safeParse(req.query);
+    const from = q.success ? parseIsoDateUtc(q.data.from) : null;
+    const to = q.success ? parseIsoDateUtc(q.data.to) : null;
+    if (!from || !to || compareDateOnly(from, to) > 0) {
+      res.status(400).json({ success: false, error: 'Periodo invalido' });
+      return;
+    }
+
+    const visitorId = req.params.visitorId;
+    const [visitor, club] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: visitorId },
+        select: {
+          id: true, role: true, fullName: true, cpf: true, rg: true, rgIssuer: true,
+          dateOfBirth: true, phone: true, address: true, neighborhood: true,
+          city: true, state: true, zipCode: true,
+        },
+      }),
+      prisma.clubSettings.findUnique({ where: { clubId: 'cbt-bahia' } }),
+    ]);
+
+    if (!visitor || visitor.role !== 'VISITOR') {
+      res.status(404).json({ success: false, error: 'Visitante nao encontrado' });
+      return;
+    }
+    if (!club) {
+      res.status(500).json({ success: false, error: 'Configuracoes do clube nao encontradas' });
+      return;
+    }
+
+    const visits = await prisma.visit.findMany({
+      where: {
+        memberId: visitorId,
+        isGuestVisit: false,
+        visitDate: { gte: from, lte: to },
+      },
+      orderBy: [{ visitDate: 'asc' }, { checkInTime: 'asc' }],
+      select: {
+        id: true,
+        visitDate: true,
+        checkInTime: true,
+        checkOutTime: true,
+        activityType: true,
+        instructorName: true,
+        lane: { select: { number: true } },
+        details: {
+          orderBy: { createdAt: 'asc' },
+          select: { caliber: true, firearmName: true, shotsFired: true, ammunitionType: true },
+        },
+      },
+    });
+
+    // Totais por calibre (visitas distintas + disparos).
+    const byCaliber = new Map<string, { visits: Set<string>; shots: number }>();
+    for (const v of visits) {
+      for (const d of v.details) {
+        const cur = byCaliber.get(d.caliber) ?? { visits: new Set<string>(), shots: 0 };
+        cur.visits.add(v.id);
+        cur.shots += d.shotsFired ?? 0;
+        byCaliber.set(d.caliber, cur);
+      }
+    }
+    const totalsByCaliber = Array.from(byCaliber.entries())
+      .map(([caliber, t]) => ({ caliber, visits: t.visits.size, shots: t.shots }))
+      .sort((a, b) => b.shots - a.shots);
+
+    const { role: _role, ...visitorData } = visitor;
+    res.json({
+      success: true,
+      data: {
+        visitor: visitorData,
+        club: {
+          name: club.clubName,
+          cnpj: club.cnpj,
+          crPj: club.crPj,
+          addressLine: club.addressLine,
+          city: club.city,
+          state: club.state,
+          zipCode: club.zipCode,
+          phone: club.phone,
+          email: club.email,
+          responsibleName: club.responsibleName,
+          responsibleCpf: club.responsibleCpf,
+          responsibleRole: club.responsibleRole,
+        },
+        period: { from: q.data!.from, to: q.data!.to },
+        visits: visits.map((v) => ({
+          id: v.id,
+          visitDate: v.visitDate,
+          checkInTime: v.checkInTime,
+          checkOutTime: v.checkOutTime,
+          activityType: v.activityType,
+          instructorName: v.instructorName,
+          laneNumber: v.lane?.number ?? null,
+          details: v.details,
+        })),
+        totalsByCaliber,
+        totals: {
+          visits: visits.length,
+          shots: visits.reduce((s, v) => s + v.details.reduce((a, d) => a + (d.shotsFired ?? 0), 0), 0),
+        },
+      },
+    });
+  } catch (error) {
+    console.error('Erro ao montar declaracao de visita:', error);
+    res.status(500).json({ success: false, error: 'Erro ao montar declaracao de visita' });
+  }
+});
+
 // POST /api/documents/generate/membership-card/:memberId — Generate Membership Card data
 router.post('/generate/membership-card/:memberId', async (req: Request, res: Response): Promise<void> => {
   try {

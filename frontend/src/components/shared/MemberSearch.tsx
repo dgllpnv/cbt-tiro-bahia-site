@@ -21,6 +21,8 @@ interface MemberSearchProps {
    * resultados. Visitantes recebem badge "Visitante" para diferenciar.
    */
   includeVisitors?: boolean;
+  /** Quando true, busca apenas em /api/visitors (ex.: Declaracao de Visita). */
+  visitorsOnly?: boolean;
 }
 
 const MemberSearch = ({
@@ -29,6 +31,7 @@ const MemberSearch = ({
   placeholder = 'Buscar associado por nome...',
   label = 'Associado *',
   includeVisitors = false,
+  visitorsOnly = false,
 }: MemberSearchProps) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Member[]>([]);
@@ -96,7 +99,22 @@ const MemberSearch = ({
     debounceRef.current = setTimeout(async () => {
       setIsLoading(true);
       try {
-        if (includeVisitors) {
+        if (visitorsOnly) {
+          const res = await api.get('/api/visitors', { params: { search: text, limit: 8 } });
+          setResults(
+            res.data?.success
+              ? (res.data.data || []).map((v: any) => ({
+                  id: v.id,
+                  fullName: v.fullName,
+                  memberNumber: null,
+                  cpf: v.cpf,
+                  email: v.email,
+                  isVisitor: true,
+                }))
+              : [],
+          );
+          setIsOpen(true);
+        } else if (includeVisitors) {
           // Busca em paralelo nos dois endpoints e mescla
           const [usersRes, visitorsRes] = await Promise.all([
             api
@@ -258,7 +276,11 @@ const MemberSearch = ({
         {isOpen && query.length >= 2 && results.length === 0 && !isLoading && (
           <div className="absolute z-50 w-full mt-1 bg-muted border border-border rounded-md shadow-xl p-4 text-center">
             <p className="text-muted-foreground/80 font-tactical text-sm">
-              {includeVisitors ? 'Nenhum associado ou visitante encontrado' : 'Nenhum associado encontrado'}
+              {visitorsOnly
+                ? 'Nenhum visitante encontrado'
+                : includeVisitors
+                  ? 'Nenhum associado ou visitante encontrado'
+                  : 'Nenhum associado encontrado'}
             </p>
           </div>
         )}

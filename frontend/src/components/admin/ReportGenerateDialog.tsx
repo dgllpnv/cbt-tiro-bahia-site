@@ -58,7 +58,7 @@ const ReportGenerateDialog = ({ report, club, onClose }: ReportGenerateDialogPro
     if (!report) return false;
     for (const f of report.filters) {
       const v = filterValues[f.key];
-      if (f.kind === 'memberSelect' && !v) return false;
+      if ((f.kind === 'memberSelect' || f.kind === 'visitorSelect') && !v) return false;
       if (f.kind === 'period' && (!v?.from || !v?.to)) return false;
       if ((f.kind === 'days' || f.kind === 'year' || f.kind === 'monthYear') && (v == null || v === '')) return false;
       if (f.kind === 'multiSelect' && (!Array.isArray(v) || v.length === 0)) return false;
@@ -227,6 +227,19 @@ const ReportGenerateDialog = ({ report, club, onClose }: ReportGenerateDialogPro
                         onChange={(id) => setV(id)}
                         label={f.label}
                         placeholder="Buscar associado por nome..."
+                      />
+                    </div>
+                  );
+
+                case 'visitorSelect':
+                  return (
+                    <div key={f.key}>
+                      <MemberSearch
+                        value={v ?? ''}
+                        onChange={(id) => setV(id)}
+                        label={f.label}
+                        placeholder="Buscar visitante por nome ou CPF..."
+                        visitorsOnly
                       />
                     </div>
                   );

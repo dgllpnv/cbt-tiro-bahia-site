@@ -11,7 +11,7 @@ import type { ReportCategory, ReportClubInfo } from './reportBase';
 import { finalizeReportOutput, type ReportOutput } from './pdfSigning';
 import type { ClubSettings } from '@/services/clubSettingsService';
 import { reportsService } from '@/services/reportsService';
-import { getHabitualityDeclarationData } from '@/services/documentsService';
+import { getHabitualityDeclarationData, getVisitDeclarationData } from '@/services/documentsService';
 
 import { buildBirthdaysPdf } from '../pdfBirthdays';
 import { buildMembersActivePdf } from '../pdfMembersActive';
@@ -39,6 +39,7 @@ import { buildDMPPdf } from '../declarations/pdfDMP';
 import { buildDHIPdf } from '../declarations/pdfDHI';
 import { buildDSFPdf } from '../declarations/pdfDSF';
 import { buildRSDPdf } from '../declarations/pdfRSD';
+import { buildVisitDeclarationPdf } from '../declarations/pdfVisitDeclaration';
 
 export type FilterKind =
   | 'monthYear'      // ex: aniversariantes
@@ -46,6 +47,7 @@ export type FilterKind =
   | 'days'           // numero de dias
   | 'year'           // ano
   | 'memberSelect'   // associado
+  | 'visitorSelect'  // visitante (role VISITOR)
   | 'quarterYear'    // trimestre + ano
   | 'select'         // dropdown de opcoes fixas
   | 'multiSelect';   // checkboxes
@@ -111,6 +113,40 @@ const YEAR_OPTIONS = (() => {
   for (let y = current; y >= 2023; y--) opts.push({ value: String(y), label: String(y) });
   return opts;
 })();
+
+// Data local (YYYY-MM-DD) — toISOString() viraria o dia apos 21h na Bahia.
+function localIsoDate(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// Declaracao de Visita: exportada a parte para a ficha do visitante abrir o
+// mesmo dialogo ja com o visitante (e o periodo das visitas) preenchido.
+export const VISIT_DECLARATION_REPORT: ReportConfig = {
+  id: 'decl-visita',
+  title: 'Declaração de Visita (visitante)',
+  description: 'Declaração de que o visitante (não associado) esteve no clube e praticou tiro — datas, calibres, armas e disparos do período. Equivalente à habitualidade para quem não é sócio.',
+  category: 'DECLARACOES',
+  isOfficial: true,
+  legalRef: 'Decreto 11.615/2023; Portaria 166-COLOG/2023',
+  filters: [
+    { kind: 'visitorSelect', key: 'visitorId', label: 'Visitante' },
+    {
+      kind: 'period',
+      key: 'period',
+      label: 'Período',
+      default: { from: `${new Date().getFullYear()}-01-01`, to: localIsoDate() },
+    },
+  ],
+  async generate(f) {
+    const data = await getVisitDeclarationData(f.visitorId, f.period.from, f.period.to);
+    if (data.visits.length === 0) {
+      throw new Error('Nenhuma visita deste visitante no período escolhido.');
+    }
+    const pdf = await buildVisitDeclarationPdf(data);
+    const filename = `declaracao-visita-${data.visitor.fullName.replace(/\s+/g, '_')}-${f.period.from}-a-${f.period.to}.pdf`;
+    return finalizeReportOutput(pdf, filename);
+  },
+};
 
 export const REPORT_REGISTRY: ReportConfig[] = [
   // ── ASSOCIADOS ──────────────────────────────────────────────────────────
@@ -636,6 +672,7 @@ export const REPORT_REGISTRY: ReportConfig[] = [
       return finalizeReportOutput(pdf, filename, { signedBy: 'member' });
     },
   },
+  VISIT_DECLARATION_REPORT,
 ];
 
 export const CATEGORY_LABELS: Record<ReportCategory, string> = {
