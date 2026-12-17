@@ -16,6 +16,8 @@ export interface Visitor {
   state?: string | null;
   zipCode?: string | null;
   photoUrl?: string | null;
+  cr?: string | null;
+  crExpiry?: string | null;
   memberNumber: null;
   isActive: boolean;
   createdAt: string;
@@ -33,6 +35,8 @@ export interface CreateVisitorData {
   state?: string | null;
   zipCode?: string | null;
   photoUrl?: string | null;
+  cr?: string | null;
+  crExpiry?: string | null;
 }
 
 export interface UpdateVisitorData {
@@ -46,6 +50,8 @@ export interface UpdateVisitorData {
   state?: string | null;
   zipCode?: string | null;
   photoUrl?: string | null;
+  cr?: string | null;
+  crExpiry?: string | null;
 }
 
 export interface ConvertVisitorData {

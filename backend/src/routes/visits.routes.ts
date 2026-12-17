@@ -17,6 +17,9 @@ const createVisitSchema = z.object({
   memberId: z.string().uuid('ID do associado invalido'),
   visitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data deve estar no formato YYYY-MM-DD'),
   checkInTime: z.string().datetime({ offset: true, message: 'Horario de check-in invalido' }),
+  // Lancamento retroativo (ex.: visita de visitante na Habitualidade Manual):
+  // a visita ja nasce encerrada. Nao combina com baia (ficaria ocupada).
+  checkOutTime: z.string().datetime({ offset: true, message: 'Horario de check-out invalido' }).optional(),
   laneId: z.string().uuid('ID da baia invalido').optional(),
   purpose: z.string().optional(),
   instructorName: z.string().optional(),
@@ -88,6 +91,8 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
           lane: {
             select: { id: true, number: true, name: true, status: true },
           },
+          // So a quantidade: a ficha do visitante mostra o total de disparos.
+          details: { select: { shotsFired: true, caliber: true, firearmName: true } },
         },
       }),
       prisma.visit.count({ where }),
@@ -263,6 +268,17 @@ router.post('/', requireRole('ADMIN', 'CASHIER'), async (req: Request, res: Resp
 
     const data = validation.data;
 
+    if (data.checkOutTime) {
+      if (data.laneId) {
+        res.status(400).json({ success: false, error: 'Visita ja encerrada nao pode ocupar baia' });
+        return;
+      }
+      if (new Date(data.checkOutTime) <= new Date(data.checkInTime)) {
+        res.status(400).json({ success: false, error: 'Saida deve ser depois da entrada' });
+        return;
+      }
+    }
+
     // Validate memberId exists
     const member = await prisma.user.findUnique({
       where: { id: data.memberId },
@@ -319,6 +335,7 @@ router.post('/', requireRole('ADMIN', 'CASHIER'), async (req: Request, res: Resp
           registeredById: req.user!.id,
           visitDate: new Date(data.visitDate),
           checkInTime: new Date(data.checkInTime),
+          checkOutTime: data.checkOutTime ? new Date(data.checkOutTime) : null,
           laneId: data.laneId || null,
           purpose: data.purpose || null,
           instructorName: data.instructorName || null,

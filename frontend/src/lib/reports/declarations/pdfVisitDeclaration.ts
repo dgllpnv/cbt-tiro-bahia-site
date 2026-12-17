@@ -95,11 +95,19 @@ export async function buildVisitDeclarationPdf(packet: VisitDeclarationPacket) {
       .join(' — ') || '—';
   const rg = v.rg ? `${v.rg}${v.rgIssuer ? ` ${v.rgIssuer}` : ''}` : '—';
 
+  // CR e validade so aparecem quando preenchidos no cadastro do visitante.
+  const crRows: Array<[string, string]> = v.cr
+    ? [
+        ['CR', v.cr],
+        ['Validade do CR', v.crExpiry ? fmtIsoDay(v.crExpiry) : '—'],
+      ]
+    : [];
   addKeyValueGrid(ctx, [
     ['Nome completo', v.fullName],
     ['CPF', fmtCpf(v.cpf)],
     ['RG', rg],
     ['Data de nascimento', fmtDate(v.dateOfBirth)],
+    ...crRows,
     ['Telefone', fmtPhone(v.phone)],
     ['Endereço', endereco],
   ]);
@@ -160,6 +168,9 @@ export async function buildVisitDeclarationPdf(packet: VisitDeclarationPacket) {
     `O ${c.name}, inscrito no CNPJ sob o nº ${c.cnpj ?? '—'} e portador do Certificado de ` +
     `Registro nº ${c.crPj ?? '—'} expedido pelo Comando do Exército, com sede em ${sede}, ` +
     `DECLARA, para os devidos fins, que o(a) Sr.(a) ${v.fullName}, CPF nº ${fmtCpf(v.cpf)}, ` +
+    (v.cr
+      ? `titular do CR nº ${v.cr}${v.crExpiry ? ` (válido até ${fmtIsoDay(v.crExpiry)})` : ''}, `
+      : '') +
     `na condição de VISITANTE (não associado), esteve em suas dependências ` +
     (single ? 'na data relacionada' : 'nas datas relacionadas') +
     ` no quadro acima, no período de ${periodLabel}, onde realizou prática de tiro desportivo ` +

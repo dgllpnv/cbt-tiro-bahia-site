@@ -31,6 +31,8 @@ interface FormData {
   city: string;
   state: string;
   zipCode: string;
+  cr: string;
+  crExpiry: string;
 }
 
 const initialFormData: FormData = {
@@ -43,6 +45,8 @@ const initialFormData: FormData = {
   city: '',
   state: 'BA',
   zipCode: '',
+  cr: '',
+  crExpiry: '',
 };
 
 const inputClasses =
@@ -94,6 +98,8 @@ const VisitorCreatePage = () => {
     if (form.city.trim()) payload.city = form.city.trim();
     if (form.state.trim()) payload.state = form.state.trim().toUpperCase().slice(0, 2);
     if (form.zipCode.trim()) payload.zipCode = form.zipCode.trim();
+    if (form.cr.trim()) payload.cr = form.cr.trim();
+    if (form.crExpiry) payload.crExpiry = form.crExpiry;
 
     setIsSubmitting(true);
     try {
@@ -208,6 +214,34 @@ const VisitorCreatePage = () => {
                 name="dateOfBirth"
                 type="date"
                 value={form.dateOfBirth}
+                onChange={handleChange}
+                className={inputClasses}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="cr" className={labelClasses}>
+                CR (se tiver)
+              </label>
+              <Input
+                id="cr"
+                name="cr"
+                placeholder="Nº do Certificado de Registro"
+                value={form.cr}
+                onChange={handleChange}
+                className={inputClasses}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="crExpiry" className={labelClasses}>
+                Validade do CR
+              </label>
+              <Input
+                id="crExpiry"
+                name="crExpiry"
+                type="date"
+                value={form.crExpiry}
                 onChange={handleChange}
                 className={inputClasses}
               />

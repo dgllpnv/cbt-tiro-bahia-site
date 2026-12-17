@@ -51,7 +51,7 @@ const ConvertVisitorDialog = ({
   const [paymentMethod, setPaymentMethod] = useState('PIX');
   const [referenceYear, setReferenceYear] = useState(currentYear);
   const [notes, setNotes] = useState('');
-  const [cr, setCr] = useState('');
+  const [cr, setCr] = useState(visitor.cr ?? '');
   const [crLevel, setCrLevel] = useState('');
   const [membershipTier, setMembershipTier] = useState('STANDARD');
 
@@ -67,7 +67,7 @@ const ConvertVisitorDialog = ({
     setMemberNumber('');
     setReferenceYear(currentYear);
     setNotes('');
-    setCr('');
+    setCr(visitor.cr ?? '');
     setCrLevel('');
     setMembershipTier('STANDARD');
     setPaymentMethod('PIX');

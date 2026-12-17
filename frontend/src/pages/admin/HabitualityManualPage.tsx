@@ -6,6 +6,7 @@ import MemberSearch from '@/components/shared/MemberSearch';
 import EmptyState from '@/components/shared/EmptyState';
 import NewHabitualityDialog from '@/components/admin/NewHabitualityDialog';
 import EditHabitualityDialog from '@/components/admin/EditHabitualityDialog';
+import VisitorVisitsSection from '@/components/admin/VisitorVisitsSection';
 import { OwnershipBadge } from '@/components/admin/FirearmOwnershipSelector';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,6 +34,10 @@ import {
 // (mais recente primeiro) -> botao "Nova Habitualidade" abre o modal de
 // lancamento retroativo (NewHabitualityDialog).
 //
+// Se a pessoa escolhida for VISITANTE (nao acumula habitualidade), a tela
+// mostra as visitas dele e o lancamento vira "Nova visita" + tiros
+// (VisitorVisitsSection) — e o que sai na Declaracao de Visita.
+//
 // Acessivel a ADMIN e CASHIER (operacao de balcao).
 // =====================================================
 
@@ -55,6 +60,7 @@ const HabitualityManualPage = () => {
 
   const [memberId, setMemberId] = useState('');
   const [memberName, setMemberName] = useState('');
+  const [isVisitor, setIsVisitor] = useState(false);
   const [records, setRecords] = useState<HabitualityRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -62,7 +68,7 @@ const HabitualityManualPage = () => {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
 
   const fetchRecords = useCallback(async () => {
-    if (!memberId) {
+    if (!memberId || isVisitor) {
       setRecords([]);
       return;
     }
@@ -75,13 +81,14 @@ const HabitualityManualPage = () => {
       setRecords([]);
     }
     setLoading(false);
-  }, [memberId, toast]);
+  }, [memberId, isVisitor, toast]);
 
   useEffect(() => {
     fetchRecords();
   }, [fetchRecords]);
 
-  const handleSelectMember = (id: string, member?: { fullName: string }) => {
+  const handleSelectMember = (id: string, member?: { fullName: string; isVisitor?: boolean }) => {
+    setIsVisitor(!!member?.isVisitor);
     setMemberId(id);
     setMemberName(member?.fullName ?? '');
   };
@@ -95,19 +102,27 @@ const HabitualityManualPage = () => {
     <div className="p-4 md:p-6 max-w-5xl mx-auto space-y-6">
       <PageHeader
         title="Habitualidade Manual"
-        description="Selecione um associado para ver o livro de habitualidade completo e lançar novos registros retroativos."
+        description="Busque um associado (livro de habitualidade) ou um visitante (visitas e tiros) e lance registros retroativos."
       />
 
       <div className="bg-card border border-border rounded-lg p-5">
-        <MemberSearch value={memberId} onChange={handleSelectMember} label="Associado *" />
+        <MemberSearch
+          value={memberId}
+          onChange={handleSelectMember}
+          label="Associado ou visitante *"
+          placeholder="Buscar associado ou visitante por nome..."
+          includeVisitors
+        />
       </div>
 
       {!memberId ? (
         <EmptyState
           icon={<Target className="w-8 h-8 text-muted-foreground/80" />}
-          title="Nenhum associado selecionado"
-          description="Busque um associado acima para ver o histórico de habitualidade e lançar novos registros."
+          title="Ninguém selecionado"
+          description="Busque um associado ou visitante acima. Associado: histórico de habitualidade. Visitante: visitas e tiros."
         />
+      ) : isVisitor ? (
+        <VisitorVisitsSection visitorId={memberId} visitorName={memberName} />
       ) : (
         <div className="bg-card/50 border border-border rounded-lg p-6">
           <div className="flex items-center justify-between mb-4 flex-wrap gap-3">

@@ -11,6 +11,7 @@ import type { ReportCategory, ReportClubInfo } from './reportBase';
 import { finalizeReportOutput, type ReportOutput } from './pdfSigning';
 import type { ClubSettings } from '@/services/clubSettingsService';
 import { reportsService } from '@/services/reportsService';
+import api from '@/services/api';
 import { getHabitualityDeclarationData, getVisitDeclarationData } from '@/services/documentsService';
 
 import { buildBirthdaysPdf } from '../pdfBirthdays';
@@ -47,7 +48,7 @@ export type FilterKind =
   | 'days'           // numero de dias
   | 'year'           // ano
   | 'memberSelect'   // associado
-  | 'visitorSelect'  // visitante (role VISITOR)
+  | 'personSelect'   // associado OU visitante
   | 'quarterYear'    // trimestre + ano
   | 'select'         // dropdown de opcoes fixas
   | 'multiSelect';   // checkboxes
@@ -119,17 +120,42 @@ function localIsoDate(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-// Declaracao de Visita: exportada a parte para a ficha do visitante abrir o
-// mesmo dialogo ja com o visitante (e o periodo das visitas) preenchido.
+// Habitualidade individual (Anexo E) de um associado para os anos dados
+// (mais novo primeiro). Compartilhado pelo relatorio de habitualidade e pela
+// declaracao unica (habitualidade ou visita).
+async function generateHabitualityIndividual(memberId: string, years: number[]): Promise<ReportOutput> {
+  // Busca o pacote de cada ano (endpoint existente, 1 chamada por ano).
+  const packets = [];
+  for (const year of years) {
+    const result = await getHabitualityDeclarationData(memberId, year);
+    if (!result.success) throw new Error(result.error || `Falha ao carregar dados de ${year}`);
+    packets.push(result.data);
+  }
+
+  const memberName = packets[0].member.fullName.replace(/\s+/g, '_');
+  // 1 ano -> layout oficial de sempre; 2+ anos -> uma secao por ano.
+  const pdf =
+    packets.length === 1
+      ? await buildHabitualityIndividualPdf(packets[0])
+      : await buildHabitualityIndividualMultiPdf(packets);
+  const filename = `habitualidade-${memberName}-${years.join('-')}.pdf`;
+  return finalizeReportOutput(pdf, filename);
+}
+
+// Declaracao unica: digita o nome da pessoa e o sistema decide —
+// associado -> Declaracao de Habitualidade (Anexo E) dos anos do periodo;
+// visitante -> Declaracao de Visita (visitante nao acumula habitualidade).
+// Exportada a parte para a ficha do visitante abrir o mesmo dialogo ja
+// preenchido.
 export const VISIT_DECLARATION_REPORT: ReportConfig = {
   id: 'decl-visita',
-  title: 'Declaração de Visita (visitante)',
-  description: 'Declaração de que o visitante (não associado) esteve no clube e praticou tiro — datas, calibres, armas e disparos do período. Equivalente à habitualidade para quem não é sócio.',
+  title: 'Declaração de Habitualidade ou Visita',
+  description: 'Digite o nome da pessoa: se for associado, sai a Declaração de Habitualidade (Anexo E) dos anos do período; se for visitante, sai a Declaração de Visita (datas, calibres, armas e disparos).',
   category: 'DECLARACOES',
   isOfficial: true,
   legalRef: 'Decreto 11.615/2023; Portaria 166-COLOG/2023',
   filters: [
-    { kind: 'visitorSelect', key: 'visitorId', label: 'Visitante' },
+    { kind: 'personSelect', key: 'personId', label: 'Associado ou visitante' },
     {
       kind: 'period',
       key: 'period',
@@ -138,7 +164,22 @@ export const VISIT_DECLARATION_REPORT: ReportConfig = {
     },
   ],
   async generate(f) {
-    const data = await getVisitDeclarationData(f.visitorId, f.period.from, f.period.to);
+    const { from, to } = f.period as { from: string; to: string };
+    if (from > to) throw new Error('A data inicial é depois da final.');
+
+    const person = await api.get(`/api/users/${f.personId}`);
+    if (!person.data?.success) throw new Error(person.data?.error || 'Pessoa não encontrada');
+
+    if (person.data.data.role !== 'VISITOR') {
+      // Associado: habitualidade de cada ano coberto pelo periodo.
+      const fromYear = Number(from.slice(0, 4));
+      const toYear = Number(to.slice(0, 4));
+      const years: number[] = [];
+      for (let y = toYear; y >= fromYear; y--) years.push(y);
+      return generateHabitualityIndividual(f.personId, years);
+    }
+
+    const data = await getVisitDeclarationData(f.personId, from, to);
     if (data.visits.length === 0) {
       throw new Error('Nenhuma visita deste visitante no período escolhido.');
     }
@@ -342,22 +383,7 @@ export const REPORT_REGISTRY: ReportConfig[] = [
         .sort((a, b) => b - a);
       if (years.length === 0) throw new Error('Selecione ao menos um ano');
 
-      // Busca o pacote de cada ano (endpoint existente, 1 chamada por ano).
-      const packets = [];
-      for (const year of years) {
-        const result = await getHabitualityDeclarationData(f.memberId, year);
-        if (!result.success) throw new Error(result.error || `Falha ao carregar dados de ${year}`);
-        packets.push(result.data);
-      }
-
-      const memberName = packets[0].member.fullName.replace(/\s+/g, '_');
-      // 1 ano -> layout oficial de sempre; 2+ anos -> uma secao por ano.
-      const pdf =
-        packets.length === 1
-          ? await buildHabitualityIndividualPdf(packets[0])
-          : await buildHabitualityIndividualMultiPdf(packets);
-      const filename = `habitualidade-${memberName}-${years.join('-')}.pdf`;
-      return finalizeReportOutput(pdf, filename);
+      return generateHabitualityIndividual(f.memberId, years);
     },
   },
 

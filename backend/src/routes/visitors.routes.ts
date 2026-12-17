@@ -31,6 +31,8 @@ const visitorSelectFields = {
   state: true,
   zipCode: true,
   photoUrl: true,
+  cr: true,
+  crExpiry: true,
   memberNumber: true,
   isActive: true,
   createdAt: true,
@@ -56,6 +58,9 @@ const createVisitorSchema = z.object({
   state: z.string().optional().nullable(),
   zipCode: z.string().optional().nullable(),
   photoUrl: z.string().optional().nullable(),
+  // CR do visitante (opcional): sai na Declaracao de Visita quando preenchido.
+  cr: z.string().trim().max(40).optional().nullable(),
+  crExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Validade do CR invalida').optional().nullable(),
 });
 
 const updateVisitorSchema = z.object({
@@ -73,6 +78,8 @@ const updateVisitorSchema = z.object({
   state: z.string().nullable().optional(),
   zipCode: z.string().nullable().optional(),
   photoUrl: z.string().nullable().optional(),
+  cr: z.string().trim().max(40).nullable().optional(),
+  crExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Validade do CR invalida').nullable().optional(),
 });
 
 const convertVisitorSchema = z.object({
@@ -236,6 +243,9 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
         state: data.state || null,
         zipCode: data.zipCode || null,
         photoUrl: data.photoUrl || null,
+        cr: data.cr || null,
+        // @db.Date: "YYYY-MM-DD" vira meia-noite UTC (sem deslocar o dia).
+        crExpiry: data.crExpiry ? new Date(`${data.crExpiry}T00:00:00.000Z`) : null,
       },
       select: visitorSelectFields,
     });
@@ -305,6 +315,10 @@ router.put('/:id', async (req: Request, res: Response): Promise<void> => {
     const updateData: any = { ...data };
     if (data.dateOfBirth !== undefined) {
       updateData.dateOfBirth = data.dateOfBirth ? new Date(data.dateOfBirth) : null;
+    }
+    if (data.cr !== undefined) updateData.cr = data.cr || null;
+    if (data.crExpiry !== undefined) {
+      updateData.crExpiry = data.crExpiry ? new Date(`${data.crExpiry}T00:00:00.000Z`) : null;
     }
 
     const updated = await prisma.user.update({
@@ -461,7 +475,8 @@ router.post('/:id/convert', async (req: Request, res: Response): Promise<void> =
           email: data.email,
           passwordHash,
           memberNumber: data.memberNumber,
-          cr: data.cr ?? null,
+          // CR ja cadastrado no visitante e mantido se a conversao nao trouxer outro.
+          cr: data.cr || visitor.cr || null,
           crLevel: data.crLevel ?? null,
           membershipTier: data.membershipTier ?? 'STANDARD',
           memberSince,

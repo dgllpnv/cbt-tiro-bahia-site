@@ -173,6 +173,8 @@ export interface VisitDeclarationPacket {
     city: string | null;
     state: string | null;
     zipCode: string | null;
+    cr: string | null;
+    crExpiry: string | null;
   };
   club: HabitualityDeclarationPacket["club"];
   period: { from: string; to: string };

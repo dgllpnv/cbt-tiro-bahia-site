@@ -31,6 +31,7 @@ import { transactionTypeLabels } from '@/lib/constants';
 import ConvertVisitorDialog from '@/components/admin/ConvertVisitorDialog';
 import MemberFaceProfilesSection from '@/components/admin/MemberFaceProfilesSection';
 import ReportGenerateDialog from '@/components/admin/ReportGenerateDialog';
+import ShotEntryDialog from '@/components/admin/ShotEntryDialog';
 import { VISIT_DECLARATION_REPORT, type ReportConfig } from '@/lib/reports/_shared/reportRegistry';
 import { getClubSettings, type ClubSettings } from '@/services/clubSettingsService';
 
@@ -62,6 +63,8 @@ interface FormState {
   city: string;
   state: string;
   zipCode: string;
+  cr: string;
+  crExpiry: string;
 }
 
 const VisitorDetailPage = () => {
@@ -77,6 +80,8 @@ const VisitorDetailPage = () => {
 
   const [convertOpen, setConvertOpen] = useState(false);
   const [declarationOpen, setDeclarationOpen] = useState(false);
+  // Lancar/corrigir disparos de uma visita ja encerrada.
+  const [shotVisit, setShotVisit] = useState<any | null>(null);
   const [club, setClub] = useState<ClubSettings | null>(null);
 
   // Declaracao de Visita ja com este visitante e periodo desde o ano do cadastro.
@@ -86,7 +91,7 @@ const VisitorDetailPage = () => {
     return {
       ...VISIT_DECLARATION_REPORT,
       filters: VISIT_DECLARATION_REPORT.filters.map((f) =>
-        f.key === 'visitorId'
+        f.key === 'personId'
           ? { ...f, default: visitor.id }
           : f.key === 'period'
             ? { ...f, default: { ...f.default, from: `${fromYear}-01-01` } }
@@ -123,6 +128,8 @@ const VisitorDetailPage = () => {
         city: result.data.city || '',
         state: result.data.state || 'BA',
         zipCode: result.data.zipCode || '',
+        cr: result.data.cr || '',
+        crExpiry: result.data.crExpiry ? result.data.crExpiry.slice(0, 10) : '',
       });
     } else {
       toast({
@@ -138,16 +145,19 @@ const VisitorDetailPage = () => {
     fetchVisitor();
   }, [fetchVisitor]);
 
+  const loadVisits = useCallback(
+    () =>
+      api.get('/api/visits', { params: { memberId: id, limit: 50 } }).then((res) => {
+        if (res.data?.success) setVisits(res.data.data || []);
+      }),
+    [id],
+  );
+
   // Lazy load tabs
   useEffect(() => {
     if (!id) return;
     if (activeTab === 'visitas' && !tabsLoaded.visitas) {
-      api
-        .get('/api/visits', { params: { memberId: id, limit: 50 } })
-        .then((res) => {
-          if (res.data?.success) setVisits(res.data.data || []);
-        })
-        .finally(() => setTabsLoaded((prev) => ({ ...prev, visitas: true })));
+      loadVisits().finally(() => setTabsLoaded((prev) => ({ ...prev, visitas: true })));
     }
     if (activeTab === 'transacoes' && !tabsLoaded.transacoes) {
       api
@@ -194,6 +204,8 @@ const VisitorDetailPage = () => {
       city: form.city.trim() || null,
       state: form.state.trim() ? form.state.trim().toUpperCase().slice(0, 2) : null,
       zipCode: form.zipCode.trim() || null,
+      cr: form.cr.trim() || null,
+      crExpiry: form.crExpiry || null,
     };
     if (form.dateOfBirth) payload.dateOfBirth = form.dateOfBirth;
 
@@ -352,6 +364,34 @@ const VisitorDetailPage = () => {
                     className={inputClasses}
                   />
                 </div>
+
+                <div>
+                  <label htmlFor="cr" className={labelClasses}>
+                    CR (se tiver)
+                  </label>
+                  <Input
+                    id="cr"
+                    name="cr"
+                    placeholder="Nº do Certificado de Registro"
+                    value={form.cr}
+                    onChange={handleChange}
+                    className={inputClasses}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="crExpiry" className={labelClasses}>
+                    Validade do CR
+                  </label>
+                  <Input
+                    id="crExpiry"
+                    name="crExpiry"
+                    type="date"
+                    value={form.crExpiry}
+                    onChange={handleChange}
+                    className={inputClasses}
+                  />
+                </div>
               </div>
             </div>
 
@@ -457,6 +497,7 @@ const VisitorDetailPage = () => {
                     <TableHead className="text-muted-foreground font-tactical">Check-out</TableHead>
                     <TableHead className="text-muted-foreground font-tactical">Baia</TableHead>
                     <TableHead className="text-muted-foreground font-tactical">Finalidade</TableHead>
+                    <TableHead className="text-muted-foreground font-tactical">Disparos</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -475,6 +516,24 @@ const VisitorDetailPage = () => {
                         {v.lane ? `Baia ${v.lane.number}` : '—'}
                       </TableCell>
                       <TableCell className="text-foreground/85 text-sm">{v.purpose || '—'}</TableCell>
+                      <TableCell>
+                        {(() => {
+                          const shots = (v.details ?? []).reduce(
+                            (s: number, d: { shotsFired: number }) => s + (d.shotsFired ?? 0),
+                            0,
+                          );
+                          return (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setShotVisit(v)}
+                              className="bg-muted border-border text-foreground/85 hover:bg-secondary hover:text-foreground font-tactical"
+                            >
+                              {shots > 0 ? `${shots} · Editar` : 'Lançar disparos'}
+                            </Button>
+                          );
+                        })()}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -526,6 +585,16 @@ const VisitorDetailPage = () => {
           </div>
         </TabsContent>
       </Tabs>
+
+      <ShotEntryDialog
+        visitId={shotVisit?.id ?? null}
+        memberId={visitor.id}
+        memberName={visitor.fullName}
+        initialActivityType={shotVisit?.activityType ?? null}
+        open={!!shotVisit}
+        onOpenChange={(open) => !open && setShotVisit(null)}
+        onSaved={() => loadVisits()}
+      />
 
       <ReportGenerateDialog
         report={declarationOpen ? declarationReport : null}

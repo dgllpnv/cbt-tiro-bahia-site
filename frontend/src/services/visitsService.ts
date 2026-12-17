@@ -75,6 +75,8 @@ export interface CreateVisitData {
   memberId: string;
   visitDate: string;
   checkInTime: string;
+  /** Visita retroativa ja encerrada (sem baia). */
+  checkOutTime?: string;
   laneId?: string;
   purpose?: string;
   instructorName?: string;

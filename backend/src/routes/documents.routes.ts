@@ -140,7 +140,7 @@ router.get('/declaration/visits/:visitorId', async (req: Request, res: Response)
         select: {
           id: true, role: true, fullName: true, cpf: true, rg: true, rgIssuer: true,
           dateOfBirth: true, phone: true, address: true, neighborhood: true,
-          city: true, state: true, zipCode: true,
+          city: true, state: true, zipCode: true, cr: true, crExpiry: true,
         },
       }),
       prisma.clubSettings.findUnique({ where: { clubId: 'cbt-bahia' } }),
